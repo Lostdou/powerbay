@@ -18,6 +18,7 @@ public:
     Decoder& operator=(const Decoder&) = delete;
 
     int64_t duration_ms() const;       // de la pista (respeta el rango)
+    int64_t remaining_frames() const;  // frames que faltan hasta el fin de la pista; -1 si la duración es desconocida
     // Seek exacto: cae en el paquete previo y descarta muestras hasta `ms`.
     bool seek_ms(int64_t ms);          // relativo al inicio de la pista
     // Hasta max_frames frames. >0 frames escritos, 0 = fin de pista, <0 = error.

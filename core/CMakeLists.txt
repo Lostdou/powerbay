@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(vibracore VERSION 0.0.2 LANGUAGES C CXX)
+project(vibracore VERSION 0.0.3 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -7,7 +7,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # FFmpeg viene de vcpkg (toolchain en CMakePresets.json)
 find_package(FFMPEG REQUIRED)
 
-add_library(vibracore_obj OBJECT src/decoder.cpp src/player.cpp src/miniaudio_impl.cpp)
+add_library(vibracore_obj OBJECT src/decoder.cpp src/dsp.cpp src/player.cpp src/miniaudio_impl.cpp)
 target_include_directories(vibracore_obj PUBLIC include src)
 target_include_directories(vibracore_obj SYSTEM PUBLIC ${FFMPEG_INCLUDE_DIRS})
 target_link_directories(vibracore_obj PUBLIC ${FFMPEG_LIBRARY_DIRS})

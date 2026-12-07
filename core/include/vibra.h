@@ -16,7 +16,7 @@ extern "C" {
 #  define VIBRA_API __attribute__((visibility("default")))
 #endif
 
-#define VIBRA_ABI_VERSION 3
+#define VIBRA_ABI_VERSION 4
 
 enum { VIBRA_OK = 0, VIBRA_E_OPEN = -1, VIBRA_E_FORMAT = -2, VIBRA_E_DEVICE = -3, VIBRA_E_ARG = -4 };
 enum { VIBRA_STATE_IDLE = 0, VIBRA_STATE_PLAYING = 1, VIBRA_STATE_PAUSED = 2, VIBRA_STATE_ENDED = 3 };
@@ -30,11 +30,14 @@ VIBRA_API int vibra_pointer_bits(void);  /* 32 o 64: bits del proceso */
 VIBRA_API int  vibra_player_create(vibra_player** out);
 VIBRA_API void vibra_player_destroy(vibra_player*);
 
+/* ReplayGain de la pista, tal como está en sus etiquetas. NAN = sin dato. rg = NULL = sin etiquetas. */
+typedef struct { float track_gain_db, track_peak, album_gain_db, album_peak; } vibra_rg;
+
 /* vibra_open / vibra_set_next devuelven el "serial" (>0) de la pista, o un error (<0).
  * [start_ms, end_ms) delimita una pista CUE dentro del archivo; end_ms < 0 = hasta el final.
  * set_next encadena sin hueco (gapless) cuando termina la actual. */
-VIBRA_API int  vibra_open(vibra_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms);
-VIBRA_API int  vibra_set_next(vibra_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms);
+VIBRA_API int  vibra_open(vibra_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms, const vibra_rg* rg);
+VIBRA_API int  vibra_set_next(vibra_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms, const vibra_rg* rg);
 VIBRA_API void vibra_clear_next(vibra_player*);
 VIBRA_API int  vibra_play(vibra_player*);
 VIBRA_API int  vibra_pause(vibra_player*);
@@ -43,6 +46,26 @@ VIBRA_API int  vibra_set_volume(vibra_player*, float gain); /* 0..2 */
 /* Pista que se OYE ahora: serial, posición y duración (ms). Sondear ~10 veces/s. */
 VIBRA_API int  vibra_position(const vibra_player*, int* serial, int64_t* pos_ms, int64_t* dur_ms);
 VIBRA_API int  vibra_state(const vibra_player*);
+/* ---- DSP (seguro desde cualquier hilo; se aplica en el siguiente bloque de audio) ---- */
+#define VIBRA_BAND_PEAK 0
+#define VIBRA_BAND_LOWSHELF 1
+#define VIBRA_BAND_HIGHSHELF 2
+#define VIBRA_MAX_BANDS 32
+typedef struct { int32_t type; float freq; float q; float gain_db; } vibra_band;
+
+VIBRA_API int vibra_set_eq(vibra_player*, int enabled, float preamp_db, const vibra_band* bands, int n);
+VIBRA_API int vibra_set_tone(vibra_player*, int enabled, float bass_db, float treble_db);
+VIBRA_API int vibra_set_limiter(vibra_player*, int enabled, float ceiling_db);
+/* Respuesta en frecuencia (dB) de preamp + bandas, para dibujar la curva. No necesita un reproductor. */
+VIBRA_API int vibra_eq_response(float preamp_db, const vibra_band* bands, int n, int sample_rate,
+                                const float* freqs, int count, float* out_db);
+
+/* mode: 0 apagado, 1 pista, 2 álbum (cae a pista si falta). preamp_db se suma a pistas con etiqueta; fallback_db
+ * se usa en pistas sin etiqueta. prevent_clip limita la ganancia para que pico*ganancia <= 1. */
+VIBRA_API int vibra_set_replaygain(vibra_player*, int mode, float preamp_db, float fallback_db, int prevent_clip);
+/* Crossfade entre pistas encadenadas con vibra_set_next; 0 = gapless puro. Curva de potencia constante. */
+VIBRA_API int vibra_set_crossfade(vibra_player*, int ms);
+
 VIBRA_API const char* vibra_last_error(const vibra_player*);
 
 #ifdef __cplusplus

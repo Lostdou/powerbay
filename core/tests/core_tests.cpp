@@ -5,12 +5,14 @@
 #include <string>
 #include <vector>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <thread>
 
 #include "decoder.h"
+#include "dsp.h"
 #include "player.h"
 #include "ring.h"
 #include "vibra.h"
@@ -67,7 +69,7 @@ static int test_decode(const char* path) {
 }
 
 // Renderiza el motor sin dispositivo hasta que termina; devuelve el PCM y los serials vistos en cada bloque.
-static bool render_all(vibra_player& p, std::vector<float>& pcm, std::vector<int>& serials) {
+static bool render_all(vibra_player& p, std::vector<float>& pcm, std::vector<int>& serials, std::vector<uint64_t>* at = nullptr) {
     p.playing.store(true);
     const auto t0 = std::chrono::steady_clock::now();
     std::vector<float> blk(512 * vibra::kChannels);
@@ -78,7 +80,7 @@ static bool render_all(vibra_player& p, std::vector<float>& pcm, std::vector<int
         const size_t n = static_cast<size_t>(p.consumed_total.load() - before);
         pcm.insert(pcm.end(), blk.begin(), blk.begin() + n * vibra::kChannels);
         int s; int64_t pos, dur;
-        if (n && p.position(s, pos, dur) && (serials.empty() || serials.back() != s)) serials.push_back(s);
+        if (n && p.position(s, pos, dur) && (serials.empty() || serials.back() != s)) { serials.push_back(s); if (at) at->push_back(p.consumed_total.load()); }
         if (!n) std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     return true;
@@ -117,9 +119,9 @@ static int test_gapless(const char* src) {
 
     std::string err;
     vibra_player p(false);
-    const int s1 = p.open(wav.c_str(), 0, T, err);
+    const int s1 = p.open(wav.c_str(), 0, T, RgInfo{}, err);
     CHECK(s1 > 0);
-    const int s2 = p.set_next(wav.c_str(), T, -1, err);
+    const int s2 = p.set_next(wav.c_str(), T, -1, RgInfo{}, err);
     CHECK(s2 > s1);
     std::vector<float> got; std::vector<int> serials;
     CHECK(render_all(p, got, serials));
@@ -138,11 +140,184 @@ static int test_gapless(const char* src) {
 }
 
 
+// ---- DSP ----
+static std::vector<float> sine(double f, size_t frames, double amp = 0.5) {
+    std::vector<float> v(frames * 2);
+    for (size_t i = 0; i < frames; ++i) v[i * 2] = v[i * 2 + 1] = static_cast<float>(amp * std::sin(2 * 3.14159265358979323846 * f * i / vibra::kRate));
+    return v;
+}
+static double rms_db(const std::vector<float>& v, size_t from, size_t to) {   // canal izquierdo
+    double s = 0; for (size_t i = from; i < to; ++i) s += double(v[i * 2]) * v[i * 2];
+    return 10 * std::log10(s / double(to - from) + 1e-30);
+}
+
+static int test_eq_response() {
+    using namespace vibra;
+    const float f1k = 1000.f, f20 = 20.f, f20k = 20000.f, f100 = 100.f;
+    float out;
+    Band peak{kPeak, 1000.f, 1.f, 6.f};
+    eq_response(0.f, &peak, 1, kRate, &f1k, 1, &out);
+    CHECK(std::fabs(out - 6.0f) < 0.01f);                      // el centro de un peak vale exactamente su ganancia
+    eq_response(0.f, &peak, 1, kRate, &f20, 1, &out);
+    CHECK(std::fabs(out) < 0.05f);                             // lejos del centro no hace nada
+    Band low{kLowShelf, 200.f, 0.707f, 8.f};
+    eq_response(0.f, &low, 1, kRate, &f20, 1, &out);
+    CHECK(std::fabs(out - 8.0f) < 0.05f);                      // shelf bajo: ganancia plena en graves
+    eq_response(0.f, &low, 1, kRate, &f20k, 1, &out);
+    CHECK(std::fabs(out) < 0.05f);
+    Band high{kHighShelf, 4000.f, 0.707f, -5.f};
+    eq_response(0.f, &high, 1, kRate, &f20k, 1, &out);
+    CHECK(std::fabs(out + 5.0f) < 0.1f);
+    eq_response(0.f, &high, 1, kRate, &f100, 1, &out);
+    CHECK(std::fabs(out) < 0.05f);
+    eq_response(-3.f, nullptr, 0, kRate, &f1k, 1, &out);       // sin bandas: solo el preamp
+    CHECK(std::fabs(out + 3.0f) < 1e-4f);
+    // aditividad: dos peaks lejanos suman
+    Band two[2] = {{kPeak, 100.f, 2.f, 4.f}, {kPeak, 5000.f, 2.f, -3.f}};
+    float a, b;
+    const float fa = 100.f, fb = 5000.f;
+    eq_response(0.f, two, 2, kRate, &fa, 1, &a); eq_response(0.f, two, 2, kRate, &fb, 1, &b);
+    CHECK(std::fabs(a - 4.0f) < 0.05f && std::fabs(b + 3.0f) < 0.05f);
+    std::puts("eq_response: ok (peak/shelves/preamp, centro = ganancia)");
+    return 0;
+}
+
+static int test_eq_time_domain() {
+    using namespace vibra;
+    // El filtro real (biquad en el hilo de audio) debe coincidir con la respuesta calculada: ±0.1 dB.
+    DspParams p; p.eq_on = true; p.preamp_db = -2.f; p.nbands = 3;
+    p.bands[0] = {kLowShelf, 120.f, 0.707f, 5.f};
+    p.bands[1] = {kPeak, 1500.f, 1.4f, -6.f};
+    p.bands[2] = {kHighShelf, 8000.f, 0.707f, 4.f};
+    double worst = 0;
+    for (double f : {60.0, 250.0, 1000.0, 1500.0, 3000.0, 9000.0, 15000.0}) {
+        Dsp dsp(kRate); dsp.set(p);
+        auto x = sine(f, kRate * 2);
+        dsp.process(x.data(), x.size() / 2);
+        const float ff = static_cast<float>(f); float expect;
+        eq_response(p.preamp_db, p.bands, p.nbands, kRate, &ff, 1, &expect);
+        const double got = rms_db(x, kRate, kRate * 2) - rms_db(sine(f, kRate * 2), kRate, kRate * 2);
+        worst = std::fmax(worst, std::fabs(got - expect));
+    }
+    std::printf("eq tiempo vs respuesta: peor desvío %.4f dB\n", worst);
+    CHECK(worst < 0.1);
+    // bypass: eq_on=false deja la señal intacta bit a bit
+    Dsp dsp(kRate); DspParams off = p; off.eq_on = false; dsp.set(off);
+    auto x = sine(440, 4800), y = x; dsp.process(y.data(), y.size() / 2);
+    CHECK(x == y);
+    return 0;
+}
+
+static int test_limiter() {
+    using namespace vibra;
+    DspParams p; p.limiter_on = true; p.ceiling_db = -1.f;
+    const double ceil = std::pow(10.0, -1.0 / 20);
+    Dsp dsp(kRate); dsp.set(p);
+    // Señal fuerte (pico 2.0) con una ráfaga: nada puede superar el techo.
+    auto x = sine(200, kRate, 0.2);
+    for (size_t i = 20000; i < 30000; ++i) { x[i * 2] *= 10.f; x[i * 2 + 1] *= 10.f; }   // pico 2.0
+    for (size_t off = 0; off < x.size() / 2; off += 480) dsp.process(x.data() + off * 2, std::min<size_t>(480, x.size() / 2 - off));
+    float peak = 0; for (float s : x) peak = std::fmax(peak, std::fabs(s));
+    std::printf("limiter: pico de salida %.5f (techo %.5f)\n", peak, ceil);
+    CHECK(peak <= ceil + 1e-6);
+    // Señal bajo el techo: pasa sin cambios (solo retardada Dsp::kLookahead frames).
+    Dsp d2(kRate); d2.set(p);
+    auto q = sine(300, 9600, 0.3), r = q;
+    d2.process(r.data(), r.size() / 2);
+    double maxd = 0;
+    for (size_t i = Dsp::kLookahead; i < 9600; ++i) maxd = std::fmax(maxd, std::fabs(r[i * 2] - q[(i - Dsp::kLookahead) * 2]));
+    CHECK(maxd < 1e-5);
+    return 0;
+}
+
+static int test_dsp_param_race() {   // set() desde otro hilo mientras se procesa: sin crash y salida finita
+    using namespace vibra;
+    Dsp dsp(kRate);
+    std::atomic<bool> stop{false};
+    std::thread w([&] { int i = 0; while (!stop) { DspParams p; p.eq_on = true; p.nbands = 1 + i % 8; for (int b = 0; b < p.nbands; ++b) p.bands[b] = {kPeak, 100.f * (b + 1), 1.f, float(i % 7) - 3.f}; p.limiter_on = i % 2; dsp.set(p); ++i; } });
+    auto x = sine(440, 480);
+    bool ok = true;
+    for (int k = 0; k < 4000; ++k) {
+        auto y = x; dsp.process(y.data(), 480);
+        for (float s : y) if (!std::isfinite(s) || std::fabs(s) > 20.f) ok = false;
+    }
+    stop = true; w.join();
+    CHECK(ok);
+    return 0;
+}
+
+// ---- ReplayGain y crossfade (archivos WAV sintéticos de valor constante) ----
+static std::string const_wav(const char* name, float v, double seconds) {
+    const std::string path = (std::filesystem::temp_directory_path() / name).string();
+    std::vector<float> pcm(static_cast<size_t>(seconds * vibra::kRate) * 2, v);
+    write_wav48(path, pcm);
+    return path;
+}
+
+static int test_replaygain() {
+    std::string err;
+    const std::string f = const_wav("vibra_rg_test.wav", 0.5f, 1.0);
+    auto run = [&](int mode, float pre, float fb, bool clip, const vibra_rg* rg, std::vector<float>& out) {
+        vibra_player p(false);
+        out.clear();
+        vibra_set_replaygain(&p, mode, pre, fb, clip);
+        RgInfo info; if (rg) { info.present = true; info.tg = rg->track_gain_db; info.tp = rg->track_peak; info.ag = rg->album_gain_db; info.ap = rg->album_peak; }
+        if (p.open(f.c_str(), 0, -1, info, err) <= 0) return false;
+        std::vector<int> s;
+        return render_all(p, out, s);
+    };
+    const float nan = std::nanf("");
+    std::vector<float> o;
+    vibra_rg r{-6.0206f, 0.5f, -12.0412f, 0.5f};
+    CHECK(run(0, 0, 0, true, &r, o) && std::fabs(o[1000] - 0.5f) < 1e-6f);           // apagado: intacto
+    CHECK(run(1, 0, 0, true, &r, o) && std::fabs(o[1000] - 0.25f) < 1e-4f);          // pista: -6 dB
+    CHECK(run(2, 0, 0, true, &r, o) && std::fabs(o[1000] - 0.125f) < 1e-4f);         // álbum: -12 dB
+    CHECK(run(1, 3.0103f, 0, true, &r, o) && std::fabs(o[1000] - 0.3535f) < 1e-3f);  // preamp +3 dB sobre la etiqueta
+    vibra_rg noalb{-6.0206f, 0.5f, nan, nan};
+    CHECK(run(2, 0, 0, true, &noalb, o) && std::fabs(o[1000] - 0.25f) < 1e-4f);      // álbum sin dato cae a pista
+    CHECK(run(1, 0, -6.0206f, true, nullptr, o) && std::fabs(o[1000] - 0.25f) < 1e-4f);  // sin etiquetas: ganancia por defecto
+    vibra_rg hot{12.f, 0.5f, nan, nan};
+    CHECK(run(1, 0, 0, true, &hot, o) && std::fabs(o[1000] - 1.0f) < 1e-4f);         // prevent_clip: pico*ganancia <= 1
+    CHECK(run(1, 0, 0, false, &hot, o) && o[1000] > 1.9f);                           // sin prevención: pasa de 1 (lo para el limiter)
+    std::puts("replaygain: ok (pista/álbum/preamp/sin etiqueta/prevent_clip)");
+    std::remove(f.c_str());
+    return 0;
+}
+
+static int test_crossfade() {
+    std::string err;
+    const std::string a = const_wav("vibra_xf_a.wav", 0.4f, 6.0), b = const_wav("vibra_xf_b.wav", 0.2f, 6.0);
+    vibra_player p(false);
+    vibra_set_crossfade(&p, 2000);
+    const int s1 = p.open(a.c_str(), 0, -1, RgInfo{}, err);
+    const int s2 = p.set_next(b.c_str(), 0, -1, RgInfo{}, err);
+    CHECK(s1 > 0 && s2 > s1);
+    std::vector<float> got; std::vector<int> serials; std::vector<uint64_t> at;
+    CHECK(render_all(p, got, serials, &at));
+    const size_t frames = got.size() / 2;
+    std::printf("crossfade: frames=%zu (esperado 480000), serials=%zu, cambio de serial en frame ~%llu\n", frames, serials.size(), (unsigned long long)(at.size() > 1 ? at[1] : 0));
+    CHECK(frames == 480000);                                    // 6 s + 6 s - 2 s de solape
+    CHECK(serials.size() == 2 && serials[0] == s1 && serials[1] == s2);
+    CHECK(std::fabs(got[100 * 2] - 0.4f) < 1e-6f);              // antes del fade: A puro
+    CHECK(std::fabs(got[(frames - 100) * 2] - 0.2f) < 1e-6f);   // después: B puro
+    const float mid = got[240000 * 2];
+    CHECK(std::fabs(mid - (0.4f * 0.70710678f + 0.2f * 0.70710678f)) < 1e-3f);   // potencia constante: A·cos+B·sin a mitad
+    float maxjump = 0; size_t jat = 0; for (size_t i = 1; i < frames; ++i) { const float d = std::fabs(got[i * 2] - got[(i - 1) * 2]); if (d > maxjump) { maxjump = d; jat = i; } }
+    std::printf("crossfade: salto máximo %.6f en frame %zu (%.6f -> %.6f)\n", maxjump, jat, got[(jat - 1) * 2], got[jat * 2]);
+    CHECK(maxjump < 1e-3f);                                     // sin saltos ni clicks
+    CHECK(at.size() == 2 && at[1] >= 240000 - 512 && at[1] <= 240000 + 1024);   // la pista "que suena" cambia a mitad del fade
+    std::puts("crossfade: ok (longitud, curva, sin saltos, serial a mitad)");
+    for (auto* f : {&a, &b}) std::remove(f->c_str());
+    return 0;
+}
+
 int main() {
     CHECK(vibra_abi_version() == VIBRA_ABI_VERSION);
     CHECK(vibra_version() > 0);
     CHECK(vibra_pointer_bits() == 32 || vibra_pointer_bits() == 64);
     if (test_ring()) return 1;
+    if (test_replaygain() || test_crossfade()) return 1;
+    if (test_eq_response() || test_eq_time_domain() || test_limiter() || test_dsp_param_race()) return 1;
     if (const char* f = std::getenv("VIBRA_TEST_FILE")) {
         if (test_decode(f)) return 1;
         if (test_gapless(f)) return 1;

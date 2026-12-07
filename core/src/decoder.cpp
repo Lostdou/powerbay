@@ -124,6 +124,12 @@ int64_t Decoder::duration_ms() const {
     return std::max<int64_t>(0, end - i.start_ms);
 }
 
+int64_t Decoder::remaining_frames() const {
+    const int64_t d = duration_ms();
+    if (d <= 0) return -1;
+    return std::max<int64_t>(0, d * kRate / 1000 - p_->pos_frames);
+}
+
 bool Decoder::seek_ms(int64_t ms) {
     Impl& i = *p_;
     if (ms < 0) ms = 0;
