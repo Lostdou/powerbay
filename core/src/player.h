@@ -103,6 +103,8 @@ struct vibra_player {
     std::vector<float> tap = std::vector<float>(kTap * 2, 0.f);
     std::atomic<uint64_t> tap_w{0};
     int pcm_tap(float* out, int frames) const;
+    // Frames nuevos desde 'cursor' (se actualiza). Si se perdieron más de kTap/2, salta a los últimos 'max'. Para el visualizador.
+    size_t tap_read_new(uint64_t& cursor, float* out, size_t max) const;
     int spectrum(float* db, int bands) const;
     std::string last_error;
 };

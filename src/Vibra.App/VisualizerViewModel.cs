@@ -1,5 +1,6 @@
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using Vibra.Interop;
 
 namespace Vibra.App;
@@ -17,7 +18,25 @@ public sealed partial class VisualizerViewModel : ObservableObject
     [ObservableProperty] private IReadOnlyList<double>? _levels;
     [ObservableProperty] private IReadOnlyList<double>? _peaks;
 
+    [ObservableProperty] private bool _useProjectM;
+    [ObservableProperty] private string _vizInfo = "";
+    [ObservableProperty] private bool _autoChange = true;
+    private VizHandle? _viz;
+    private int _tick;
+
     public bool Available => _eng is not null;
+
+    public void SetViz(VizHandle? v, string? error)
+    {
+        _viz = v;
+        VizInfo = v is null ? (error ?? "") : v.PresetCount == 0 ? "Sin presets: copiá archivos .milk a la carpeta presets" : "";
+        if (v is not null) ApplyOptions();
+    }
+
+    partial void OnAutoChangeChanged(bool value) => ApplyOptions();
+    private void ApplyOptions() => _viz?.SetOptions(AutoChange ? 20 : 0, true);
+    [RelayCommand] private void NextPreset() => _viz?.Next(true);
+    [RelayCommand] private void PreviousPreset() => _viz?.Previous(true);
 
     public VisualizerViewModel(IVisualEngine? engine)
     {
@@ -29,6 +48,11 @@ public sealed partial class VisualizerViewModel : ObservableObject
 
     private void Step()
     {
+        if (UseProjectM)
+        {
+            if (_viz is not null && _viz.PresetCount > 0 && ++_tick % 10 == 0) VizInfo = _viz.PresetName;
+            return;
+        }
         try { _eng!.Spectrum(_db); } catch { return; }
         for (var i = 0; i < Bands; i++)
         {

@@ -16,7 +16,7 @@ extern "C" {
 #  define VIBRA_API __attribute__((visibility("default")))
 #endif
 
-#define VIBRA_ABI_VERSION 6
+#define VIBRA_ABI_VERSION 7
 
 enum { VIBRA_OK = 0, VIBRA_E_OPEN = -1, VIBRA_E_FORMAT = -2, VIBRA_E_DEVICE = -3, VIBRA_E_ARG = -4, VIBRA_E_RATE = -5 };
 enum { VIBRA_STATE_IDLE = 0, VIBRA_STATE_PLAYING = 1, VIBRA_STATE_PAUSED = 2, VIBRA_STATE_ENDED = 3 };
@@ -80,6 +80,19 @@ VIBRA_API int vibra_output_state(const vibra_player*, int* rate, int* bits, int*
 VIBRA_API int vibra_pcm_tap(vibra_player*, float* stereo, int frames);
 /* Espectro en 'bands' (4..256) bandas logarítmicas de 20 Hz a 20 kHz, en dBFS (-100..0). */
 VIBRA_API int vibra_spectrum(vibra_player*, float* db, int bands);
+
+/* ---- Visualizador projectM (solo Windows) ---- */
+typedef struct vibra_viz vibra_viz;
+/* Crea una ventana hija de 'parent_hwnd' (llamar desde el hilo de UI) con contexto OpenGL y un hilo de render que alimenta projectM con lo que suena.
+ * preset_dir: carpeta con presets .milk (se recorre recursivamente; puede ser NULL). */
+VIBRA_API int vibra_viz_create(vibra_player*, void* parent_hwnd, int w, int h, const char* preset_dir_utf8, vibra_viz** out);
+VIBRA_API void vibra_viz_destroy(vibra_viz*);
+VIBRA_API void* vibra_viz_hwnd(const vibra_viz*);
+VIBRA_API int vibra_viz_step(vibra_viz*, int dir /* 1 siguiente, -1 anterior */, int hard_cut);
+/* auto_change_s: segundos entre cambios de preset (0 = manual). */
+VIBRA_API int vibra_viz_set_options(vibra_viz*, int auto_change_s, int shuffle);
+VIBRA_API int vibra_viz_preset_name(vibra_viz*, char* utf8_buf, int cap);
+VIBRA_API int vibra_viz_preset_count(const vibra_viz*);
 
 VIBRA_API const char* vibra_last_error(const vibra_player*);
 

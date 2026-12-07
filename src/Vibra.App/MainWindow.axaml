@@ -30,8 +30,18 @@
         </DockPanel>
         <DockPanel DockPanel.Dock="Top" IsVisible="{Binding ShowVisualizer}">
           <TextBlock Text="Visualizador" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,10" DockPanel.Dock="Top" />
-          <TextBlock DockPanel.Dock="Top" Text="Espectro en vivo de lo que suena (20 Hz – 20 kHz)." Foreground="#8B93A1" FontSize="12" Margin="0,0,0,10" />
-          <local:SpectrumControl Levels="{Binding Visual.Levels}" Peaks="{Binding Visual.Peaks}" Height="320" Margin="0,0,0,16" />
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" DataContext="{Binding Visual}" x:DataType="local:VisualizerViewModel">
+            <RadioButton Content="Espectro" IsChecked="{Binding !UseProjectM}" GroupName="vizmode" />
+            <RadioButton Content="projectM" IsChecked="{Binding UseProjectM}" GroupName="vizmode" />
+            <Button Content="◀" Command="{Binding PreviousPresetCommand}" IsVisible="{Binding UseProjectM}" ToolTip.Tip="Preset anterior" />
+            <Button Content="▶" Command="{Binding NextPresetCommand}" IsVisible="{Binding UseProjectM}" ToolTip.Tip="Preset siguiente" />
+            <CheckBox Content="Cambiar solo" IsChecked="{Binding AutoChange}" IsVisible="{Binding UseProjectM}" />
+            <TextBlock Text="{Binding VizInfo}" Foreground="#8B93A1" FontSize="12" VerticalAlignment="Center" />
+          </StackPanel>
+          <Grid Margin="0,0,0,16">
+            <local:SpectrumControl Levels="{Binding Visual.Levels}" Peaks="{Binding Visual.Peaks}" IsVisible="{Binding !Visual.UseProjectM}" MinHeight="420" />
+            <Border Name="VizSlot" IsVisible="{Binding Visual.UseProjectM}" Background="Black" MinHeight="420" />
+          </Grid>
         </DockPanel>
         <DockPanel IsVisible="{Binding ShowLibrary}">
         <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,260" Margin="0,0,0,10">

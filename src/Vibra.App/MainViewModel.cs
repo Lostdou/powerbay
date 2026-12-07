@@ -82,12 +82,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string RepeatGlyph => Repeat == RepeatMode.One ? "" : "";
     public bool RepeatOn => Repeat != RepeatMode.Off;
     public bool Seeking { get; set; }
+    public string DataDir { get; } = "";
+    public Player? Engine => _player;
 
     public MainViewModel()
     {
         var dir = Environment.GetEnvironmentVariable("VIBRA_DATA")
                   ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vibra");
         Directory.CreateDirectory(dir);
+        DataDir = dir;
         var db = LibraryDb.Open(Path.Combine(dir, "library.db"));
         _repo = new LibraryRepo(db);
         _scanner = new Scanner(db);

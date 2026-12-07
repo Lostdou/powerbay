@@ -1,0 +1,17 @@
+# Componentes de terceros
+
+Todos enlazados dinámicamente (DLL junto al ejecutable); se pueden reemplazar por otra build compatible.
+
+| Componente | Uso | Licencia |
+|---|---|---|
+| FFmpeg (libavcodec/format/util, swresample) | decodificación | LGPL-2.1+ (build de vcpkg sin GPL) |
+| soxr | remuestreo | LGPL-2.1+ |
+| projectM 4.x (+ projectm-eval) | visualizador MilkDrop | LGPL-2.1 (projectM-eval: MIT-like) |
+| GLEW | carga de funciones OpenGL | Modified BSD / MIT |
+| miniaudio | salida WASAPI | MIT-0 / dominio público |
+| Avalonia, CommunityToolkit.Mvvm | UI .NET | MIT |
+| TagLibSharp | etiquetas | LGPL-2.1 |
+| Microsoft.Data.Sqlite (SQLite) | biblioteca | MIT / dominio público |
+| AutoEq (`data/autoeq`) | presets de ecualización | MIT (ver `data/autoeq/README.md`) |
+
+Los presets de `data/presets` son originales de este proyecto.

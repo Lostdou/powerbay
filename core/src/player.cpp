@@ -57,6 +57,19 @@ int vibra_player::pcm_tap(float* out, int frames) const {
     return have;
 }
 
+size_t vibra_player::tap_read_new(uint64_t& cursor, float* out, size_t max) const {
+    const uint64_t w = tap_w.load(std::memory_order_acquire);
+    if (w < cursor) cursor = w;                                  // el motor se reinició
+    if (w - cursor > kTap / 2) cursor = w > max ? w - max : 0;   // nos quedamos atrás: descartar lo viejo
+    const size_t n = std::min<size_t>(static_cast<size_t>(w - cursor), max);
+    for (size_t i = 0; i < n; ++i) {
+        const size_t k = static_cast<size_t>((cursor + i) & (kTap - 1)) * 2;
+        out[i * 2] = tap[k]; out[i * 2 + 1] = tap[k + 1];
+    }
+    cursor += n;
+    return n;
+}
+
 // Espectro en 'bands' bandas logarítmicas 20 Hz..20 kHz (o Nyquist), dBFS: un seno de plena escala marca 0 dB en su banda.
 int vibra_player::spectrum(float* db, int bands) const {
     constexpr int N = 4096;

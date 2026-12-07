@@ -73,6 +73,13 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
     public void Spectrum(Span<float> db) { var rc = NativeCore.Spectrum(H, db, db.Length); if (rc < 0) Check(rc, "espectro"); }
     public int Tap(Span<float> stereo) { var n = NativeCore.PcmTap(H, stereo, stereo.Length / 2); return n < 0 ? 0 : n; }
 
+    /// <summary>Crea el visualizador projectM como ventana hija de <paramref name="parentHwnd"/>. Llamar desde el hilo de UI.</summary>
+    public VizHandle CreateViz(IntPtr parentHwnd, int width, int height, string? presetDir)
+    {
+        Check(NativeCore.VizCreate(H, parentHwnd, width, height, presetDir, out var v), "crear el visualizador");
+        return new VizHandle(v);
+    }
+
     public IReadOnlyList<string> Devices()
     {
         var n = NativeCore.OutputCount(H);
@@ -137,4 +144,24 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
         var h = Interlocked.Exchange(ref _h, IntPtr.Zero);
         if (h != IntPtr.Zero) NativeCore.PlayerDestroy(h);
     }
+}
+
+/// <summary>Visualizador projectM (ventana hija nativa con su propio hilo de render).</summary>
+public sealed unsafe class VizHandle(IntPtr h) : IDisposable
+{
+    private IntPtr _h = h;
+    public IntPtr Hwnd => NativeCore.VizHwnd(_h);
+    public int PresetCount => NativeCore.VizPresetCount(_h);
+    public void Next(bool hardCut = false) => NativeCore.VizStep(_h, 1, hardCut ? 1 : 0);
+    public void Previous(bool hardCut = false) => NativeCore.VizStep(_h, -1, hardCut ? 1 : 0);
+    public void SetOptions(int autoChangeSeconds, bool shuffle) => NativeCore.VizSetOptions(_h, autoChangeSeconds, shuffle ? 1 : 0);
+    public string PresetName
+    {
+        get
+        {
+            Span<byte> buf = stackalloc byte[512];
+            fixed (byte* b = buf) { if (NativeCore.VizPresetName(_h, b, buf.Length) != 0) return ""; return Marshal.PtrToStringUTF8((IntPtr)b) ?? ""; }
+        }
+    }
+    public void Dispose() { var h = Interlocked.Exchange(ref _h, IntPtr.Zero); if (h != IntPtr.Zero) NativeCore.VizDestroy(h); }
 }

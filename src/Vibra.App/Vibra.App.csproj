@@ -18,6 +18,7 @@
     <ProjectReference Include="..\Vibra.Library\Vibra.Library.csproj" />
     <ProjectReference Include="..\Vibra.Playback\Vibra.Playback.csproj" />
     <Content Include="..\..\data\autoeq\*.txt" Link="autoeq\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\data\presets\*.milk" Link="presets\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <None Include="$(CoreBuildDir)\*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
