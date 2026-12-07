@@ -1,0 +1,122 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:Vibra.App"
+        xmlns:lib="using:Vibra.Library"
+        x:Class="Vibra.App.MainWindow"
+        x:DataType="local:MainViewModel"
+        Title="Vibra" Width="1180" Height="740" MinWidth="820" MinHeight="520"
+        Background="#0F1115">
+  <Grid RowDefinitions="*,Auto">
+    <Grid Grid.Row="0" ColumnDefinitions="210,*,Auto">
+      <!-- navegación -->
+      <Border Grid.Column="0" Background="#14171D" Padding="10,14">
+        <DockPanel>
+          <Button DockPanel.Dock="Bottom" Name="AddFolderButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                  Content="+  Agregar carpeta" IsEnabled="{Binding !Scanning}" />
+          <TextBlock DockPanel.Dock="Top" Text="Vibra" FontSize="22" FontWeight="SemiBold" Foreground="#B7A6FF" Margin="8,0,0,14" />
+          <ListBox ItemsSource="{Binding Nav}" SelectedItem="{Binding SelectedNav}" Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="local:NavItem"><TextBlock Text="{Binding Name}" Margin="4,6" FontSize="14" /></DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+
+      <!-- contenido -->
+      <DockPanel Grid.Column="1" Margin="20,14,12,0">
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,260" Margin="0,0,0,10">
+          <Button Grid.Column="0" Content="←" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" Margin="0,0,10,0" />
+          <TextBlock Grid.Column="1" Text="{Binding Header}" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <TextBox Grid.Column="2" Text="{Binding SearchText}" PlaceholderText="Buscar en la biblioteca" />
+        </Grid>
+        <TextBlock DockPanel.Dock="Top" Text="{Binding Status}" Foreground="#8B93A1" FontSize="12" Margin="0,0,0,6" IsVisible="{Binding Status.Length}" />
+
+        <Grid>
+          <TextBlock IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Foreground="#8B93A1"
+                     Text="No hay nada para mostrar.&#10;Usá «Agregar carpeta» para escanear tu música." />
+
+          <ListBox Name="TrackList" ItemsSource="{Binding Tracks}" IsVisible="{Binding !ShowGroups}" Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="local:TrackItem">
+                <Grid ColumnDefinitions="40,*,200,200,60" Margin="0,3">
+                  <TextBlock Grid.Column="0" Text="{Binding Number}" Foreground="#6B7280" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Artist}" Foreground="#9AA3B2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="3" Text="{Binding Album}" Foreground="#9AA3B2" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="4" Text="{Binding Duration}" Foreground="#6B7280" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+
+          <ListBox Name="GroupList" ItemsSource="{Binding Groups}" IsVisible="{Binding ShowGroups}" Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="lib:GroupRow">
+                <Grid ColumnDefinitions="*,Auto" Margin="0,4">
+                  <StackPanel Grid.Column="0">
+                    <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Extra}" Foreground="#8B93A1" FontSize="12" IsVisible="{Binding Extra, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding Count}" Foreground="#6B7280" VerticalAlignment="Center" />
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </Grid>
+      </DockPanel>
+
+      <!-- cola -->
+      <Border Grid.Column="2" Width="300" Background="#14171D" IsVisible="{Binding ShowQueue}" Padding="10,14">
+        <DockPanel>
+          <TextBlock DockPanel.Dock="Top" Text="Cola" FontSize="18" FontWeight="SemiBold" Margin="4,0,0,10" />
+          <ListBox Name="QueueList" ItemsSource="{Binding Queue}" Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="local:TrackItem">
+                <StackPanel Margin="0,3">
+                  <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Text="{Binding Artist}" Foreground="#8B93A1" FontSize="12" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+    </Grid>
+
+    <!-- reproductor -->
+    <Border Grid.Row="1" Background="#171B22" Padding="14,10" BorderBrush="#232833" BorderThickness="0,1,0,0">
+      <Grid ColumnDefinitions="300,*,230">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="12">
+          <Border Width="64" Height="64" CornerRadius="6" Background="#232833" ClipToBounds="True">
+            <Image Source="{Binding Cover}" Stretch="UniformToFill" />
+          </Border>
+          <StackPanel VerticalAlignment="Center" Width="210">
+            <TextBlock Text="{Binding NowTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding NowArtist}" Foreground="#9AA3B2" FontSize="12" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" Margin="12,0">
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="6">
+            <Button Classes="icon" Classes.on="{Binding Shuffle}" Content="&#xE8B1;" Command="{Binding ToggleShuffleCommand}" ToolTip.Tip="Aleatorio" />
+            <Button Classes="icon" Content="&#xE892;" Command="{Binding PreviousCommand}" ToolTip.Tip="Anterior" />
+            <Button Classes="icon accent" Content="{Binding PlayGlyph}" Command="{Binding PlayPauseCommand}" ToolTip.Tip="Reproducir / pausa" />
+            <Button Classes="icon" Content="&#xE893;" Command="{Binding NextCommand}" ToolTip.Tip="Siguiente" />
+            <Button Classes="icon" Classes.on="{Binding RepeatOn}" Content="{Binding RepeatGlyph}" Command="{Binding CycleRepeatCommand}" ToolTip.Tip="Repetir" />
+          </StackPanel>
+          <Grid ColumnDefinitions="48,*,48">
+            <TextBlock Grid.Column="0" Text="{Binding PositionText}" Foreground="#9AA3B2" FontSize="12" VerticalAlignment="Center" />
+            <Slider Grid.Column="1" Name="SeekSlider" Minimum="0" Maximum="{Binding DurationMs}" Value="{Binding PositionMs, Mode=OneWay}" />
+            <TextBlock Grid.Column="2" Text="{Binding DurationText}" Foreground="#9AA3B2" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+          </Grid>
+        </StackPanel>
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="8">
+          <TextBlock Text="&#xE767;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Foreground="#9AA3B2" />
+          <Slider Minimum="0" Maximum="1" Width="100" Value="{Binding Volume}" VerticalAlignment="Center" />
+          <Button Classes="icon" Content="&#xE8FD;" Command="{Binding ToggleQueueCommand}" ToolTip.Tip="Cola" />
+        </StackPanel>
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

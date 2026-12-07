@@ -1,0 +1,256 @@
+using System.Collections.ObjectModel;
+using Avalonia.Media.Imaging;
+using Avalonia.Threading;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Vibra.Interop;
+using Vibra.Library;
+using Vibra.Playback;
+
+namespace Vibra.App;
+
+public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders }
+
+public sealed record NavItem(Section Section, string Name);
+
+public sealed record TrackItem(TrackRow Row, int Number)
+{
+    public string Title => Row.Title;
+    public string Artist => Row.Artist ?? "";
+    public string Album => Row.Album ?? "";
+    public string Duration => Fmt(TimeSpan.FromMilliseconds(Row.PlayDurationMs));
+    public static string Fmt(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
+}
+
+// Progress<T> publica de forma asíncrona y puede pisar el mensaje final; este encola en el hilo de UI en orden.
+sealed class UiProgress(Action<ScanProgress> a) : IProgress<ScanProgress>
+{
+    public void Report(ScanProgress v) => Dispatcher.UIThread.Post(() => a(v));
+}
+
+public sealed partial class MainViewModel : ObservableObject, IDisposable
+{
+    private readonly LibraryRepo _repo;
+    private readonly Scanner _scanner;
+    private readonly Player? _player;
+    private readonly PlaybackController? _pc;
+    private readonly DispatcherTimer _timer;
+    private Section? _groupSection;                // sección cuyos grupos se están viendo / de la que se entró
+    private int _coverGen;
+
+    public ObservableCollection<NavItem> Nav { get; } =
+    [
+        new(Section.Songs, "Canciones"), new(Section.Albums, "Álbumes"), new(Section.Artists, "Artistas"),
+        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"),
+    ];
+    public ObservableCollection<TrackItem> Tracks { get; } = [];
+    public ObservableCollection<GroupRow> Groups { get; } = [];
+    public ObservableCollection<TrackItem> Queue { get; } = [];
+
+    [ObservableProperty] private NavItem? _selectedNav;
+    [ObservableProperty] private string _header = "Canciones";
+    [ObservableProperty] private bool _showGroups;
+    [ObservableProperty] private bool _canGoBack;
+    [ObservableProperty] private string _searchText = "";
+    [ObservableProperty] private string _status = "";
+    [ObservableProperty] private bool _scanning;
+    [ObservableProperty] private bool _showQueue;
+    [ObservableProperty] private bool _isEmpty;
+
+    [ObservableProperty] private string _nowTitle = "Nada en reproducción";
+    [ObservableProperty] private string _nowArtist = "";
+    [ObservableProperty] private Bitmap? _cover;
+    public byte[]? CoverBytes { get; private set; }
+    [ObservableProperty] private double _positionMs;
+    [ObservableProperty] private double _durationMs = 1;
+    [ObservableProperty] private string _positionText = "0:00";
+    [ObservableProperty] private string _durationText = "0:00";
+    [ObservableProperty] private bool _isPlaying;
+    [ObservableProperty] private bool _shuffle;
+    [ObservableProperty] private RepeatMode _repeat;
+    [ObservableProperty] private double _volume = double.TryParse(Environment.GetEnvironmentVariable("VIBRA_VOLUME"), System.Globalization.CultureInfo.InvariantCulture, out var v0) ? v0 : 0.8;
+
+    public string PlayGlyph => IsPlaying ? "" : "";
+    public string RepeatGlyph => Repeat == RepeatMode.One ? "" : "";
+    public bool RepeatOn => Repeat != RepeatMode.Off;
+    public bool Seeking { get; set; }
+
+    public MainViewModel()
+    {
+        var dir = Environment.GetEnvironmentVariable("VIBRA_DATA")
+                  ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vibra");
+        Directory.CreateDirectory(dir);
+        var db = LibraryDb.Open(Path.Combine(dir, "library.db"));
+        _repo = new LibraryRepo(db);
+        _scanner = new Scanner(db);
+
+        try
+        {
+            _player = new Player { Volume = (float)Volume };
+            _pc = new PlaybackController(_player, id => _repo.RecordPlay(id));
+            _pc.TrackChanged += OnTrackChanged;
+            _pc.StateChanged += () => IsPlaying = _pc.IsPlaying;
+            _pc.TrackFailed += (t, m) => Status = $"No se pudo abrir «{t.Title}»: {m}";
+        }
+        catch (Exception ex) { Status = "Sin salida de audio: " + ex.Message; }
+
+        _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Normal, (_, _) => OnTick());
+        _timer.Start();
+        SelectedNav = Nav[0];
+    }
+
+    // ---- navegación ----
+    partial void OnSelectedNavChanged(NavItem? value)
+    {
+        if (value is null) return;
+        SearchText = "";
+        LoadSection(value.Section);
+    }
+
+    private void LoadSection(Section s)
+    {
+        Header = Nav.First(n => n.Section == s).Name;
+        CanGoBack = false;
+        if (s == Section.Songs) { _groupSection = null; ShowTracks(_repo.Tracks(new TrackFilter(Sort: TrackSort.Title))); return; }
+        _groupSection = s;
+        IReadOnlyList<GroupRow> g = s switch
+        {
+            Section.Albums => _repo.Albums(), Section.Artists => _repo.Artists(), Section.Genres => _repo.Genres(),
+            Section.Years => _repo.Years(), Section.Composers => _repo.Composers(), _ => _repo.FoldersFlat(),
+        };
+        Groups.Clear(); foreach (var r in g) Groups.Add(r);
+        ShowGroups = true; IsEmpty = Groups.Count == 0;
+    }
+
+    public void OpenGroup(GroupRow g)
+    {
+        var f = _groupSection switch
+        {
+            Section.Albums => new TrackFilter(AlbumId: g.Id), Section.Artists => new TrackFilter(ArtistId: g.Id),
+            Section.Genres => new TrackFilter(GenreId: g.Id), Section.Years => new TrackFilter(Year: (int)g.Id),
+            Section.Composers => new TrackFilter(ComposerId: g.Id), _ => new TrackFilter(FolderId: g.Id),
+        };
+        var back = _groupSection;
+        Header = g.Name;
+        ShowTracks(_repo.Tracks(f));
+        _groupSection = back;       // para "volver"
+        CanGoBack = true;
+    }
+
+    [RelayCommand]
+    private void Back() { if (_groupSection is { } s) LoadSection(s); }
+
+    partial void OnSearchTextChanged(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) { if (SelectedNav is { } n) LoadSection(n.Section); return; }
+        Header = $"Resultados para «{value.Trim()}»";
+        CanGoBack = false;
+        ShowTracks(_repo.Search(value.Trim()));
+    }
+
+    private void ShowTracks(IReadOnlyList<TrackRow> rows)
+    {
+        Tracks.Clear();
+        var i = 1; foreach (var r in rows) Tracks.Add(new TrackItem(r, i++));
+        ShowGroups = false; IsEmpty = Tracks.Count == 0;
+    }
+
+    // ---- escaneo ----
+    public async Task ScanAsync(string folder)
+    {
+        if (Scanning) return;
+        Scanning = true;
+        string msg;
+        try
+        {
+            // Los avances llegan encolados en el hilo de UI y pueden demorarse más que el fin del escaneo: se descartan si ya terminó.
+            var prog = new UiProgress(p => { if (Scanning) Status = $"Escaneando… {p.Processed}/{p.Total}"; });
+            var r = await _scanner.ScanAsync(folder, prog);
+            msg = $"Listo: {r.Added} nuevas, {r.Updated} actualizadas, {r.Removed} quitadas ({r.Elapsed.TotalSeconds:F1} s)";
+        }
+        catch (Exception ex) { msg = "Error al escanear: " + ex.Message; }
+        Scanning = false;
+        Status = msg;
+        if (SelectedNav is { } n) LoadSection(n.Section);
+    }
+
+    // ---- reproducción ----
+    public void AutoPlayFirst() { if (Tracks.Count > 0) PlayTrack(Tracks[0]); }
+
+    public void PlayTrack(TrackItem t)
+    {
+        if (_pc is null) return;
+        var rows = Tracks.Select(x => x.Row).ToList();
+        _pc.Play(rows, Tracks.IndexOf(t), Shuffle);
+        RefreshQueue();
+    }
+
+    public void PlayQueueAt(int i) { _pc?.JumpTo(i); RefreshQueue(); }
+
+    public void Play() { if (_pc is { IsPlaying: false }) _pc.Toggle(); }
+    public void Pause() { if (_pc is { IsPlaying: true }) _pc.Toggle(); }
+    [RelayCommand] private void PlayPause() => _pc?.Toggle();
+    [RelayCommand] private void Next() => _pc?.Next();
+    [RelayCommand] private void Previous() => _pc?.Previous();
+
+    [RelayCommand]
+    private void ToggleShuffle()
+    {
+        Shuffle = !Shuffle;
+        if (_pc is null) return;
+        _pc.Queue.Shuffle = Shuffle; _pc.QueueChanged(); RefreshQueue();
+    }
+
+    [RelayCommand]
+    private void CycleRepeat()
+    {
+        Repeat = Repeat switch { RepeatMode.Off => RepeatMode.All, RepeatMode.All => RepeatMode.One, _ => RepeatMode.Off };
+        if (_pc is null) return;
+        _pc.Queue.Repeat = Repeat; _pc.QueueChanged();
+        OnPropertyChanged(nameof(RepeatGlyph)); OnPropertyChanged(nameof(RepeatOn));
+    }
+
+    [RelayCommand] private void ToggleQueue() { ShowQueue = !ShowQueue; if (ShowQueue) RefreshQueue(); }
+
+    public void SeekTo(double ms) => _pc?.Seek(TimeSpan.FromMilliseconds(ms));
+
+    partial void OnIsPlayingChanged(bool value) => OnPropertyChanged(nameof(PlayGlyph));
+    partial void OnVolumeChanged(double value) { if (_player is not null) _player.Volume = (float)value; }
+
+    private void RefreshQueue()
+    {
+        if (_pc is null) return;
+        Queue.Clear();
+        var i = 1; foreach (var r in _pc.Queue.Items) Queue.Add(new TrackItem(r, i++));
+    }
+
+    private void OnTick()
+    {
+        if (_pc is null) return;
+        try { _pc.Tick(); } catch (Exception ex) { Status = ex.Message; }
+        if (_pc.Now is not { } n) return;
+        DurationMs = Math.Max(1, n.Duration.TotalMilliseconds);
+        DurationText = TrackItem.Fmt(n.Duration);
+        if (!Seeking) { PositionMs = n.Position.TotalMilliseconds; PositionText = TrackItem.Fmt(n.Position); }
+    }
+
+    private async void OnTrackChanged(TrackRow? t)
+    {
+        NowTitle = t?.Title ?? "Nada en reproducción";
+        NowArtist = t is null ? "" : string.Join(" — ", new[] { t.Artist, t.Album }.Where(s => !string.IsNullOrEmpty(s)));
+        IsPlaying = _pc?.IsPlaying ?? false;
+        if (ShowQueue) RefreshQueue();
+        var gen = ++_coverGen;
+        if (t is null) { CoverBytes = null; Cover = null; return; }
+        var bytes = await Task.Run(() => CoverArt.Load(t.Path));
+        if (gen != _coverGen) return;
+        CoverBytes = bytes;
+        Cover = bytes is null ? null : new Bitmap(new MemoryStream(bytes));
+    }
+
+    public void Dispose()
+    {
+        _timer.Stop();
+        _player?.Dispose();
+    }
+}
