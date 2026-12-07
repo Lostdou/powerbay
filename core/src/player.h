@@ -11,6 +11,7 @@
 #include "ring.h"
 
 struct ma_device;
+struct ma_context;
 
 // ReplayGain de una pista tal como viene en sus etiquetas (NaN = sin dato).
 struct RgInfo {
@@ -41,6 +42,16 @@ struct vibra_player {
 
     int open(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err);
     int set_next(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err);
+
+    // ---- salida ----
+    struct OutCfg { int index = -1; bool exclusive = false, follow = false, dither = true; };
+    int enumerate();                                                 // refresca dev_names; devuelve cuántos
+    int set_output(int index, bool exclusive, bool follow, bool dither, std::string& err);
+    bool init_device(int want_rate, std::string& err);               // (re)crea el dispositivo según ocfg
+    void uninit_device();
+    int target_rate_for(int native) const;
+    void install(std::unique_ptr<vibra::Decoder> nd, int serial, const std::string& path, int64_t rs, int64_t re, const RgInfo& rg, int64_t base_ms);
+    void render_device(void* out, uint32_t frames);
     float gain_for(const RgInfo& rg) const;
     void trim_segs();
     void clear_next();
@@ -54,6 +65,16 @@ struct vibra_player {
     void wait_callback_ack();
 
     vibra::Dsp dsp{static_cast<double>(vibra::kRate)};
+    OutCfg ocfg;
+    std::unique_ptr<ma_context> ctx;
+    std::vector<std::string> dev_names;
+    std::vector<std::vector<unsigned char>> dev_ids;   // ma_device_id serializados (opaco aquí)
+    std::vector<float> scratch;
+    std::atomic<int> rate{vibra::kRate};               // tasa del motor = tasa del dispositivo
+    std::atomic<int> out_fmt{0};                       // ma_format que pide el dispositivo (0 = f32 por defecto, ver player.cpp)
+    std::atomic<int> out_bits{32};
+    std::atomic<bool> exclusive_on{false}, exact_path{false};
+    uint32_t rng_state = 2463534242u;
     std::mutex pmu;                 // solo entre hilos de la app: compone DspParams
     vibra::DspParams params;
     std::unique_ptr<vibra::Decoder> dec, next_dec;
@@ -62,7 +83,7 @@ struct vibra_player {
     std::atomic<int> rg_mode{0};
     std::atomic<float> rg_preamp{0.f}, rg_fallback{0.f};
     std::atomic<bool> rg_clip{true};
-    std::atomic<int64_t> xfade_frames{0};
+    std::atomic<int64_t> xfade_ms{0};
     VibraSeg next_seg{};
     vibra::Ring ring;
     std::unique_ptr<ma_device> dev;
@@ -79,3 +100,5 @@ struct vibra_player {
     std::atomic<float> volume{1.0f};
     std::string last_error;
 };
+
+void vibra_convert_out(const float* in, unsigned char* out, uint32_t frames, int fmt, bool dither, uint32_t& rng);

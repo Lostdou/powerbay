@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <vector>
+#include <soxr.h>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -18,6 +19,9 @@ struct Decoder::Impl {
     AVFormatContext* fmt = nullptr;
     AVCodecContext* ctx = nullptr;
     SwrContext* swr = nullptr;
+    soxr_t sx = nullptr;           // remuestreo a out_rate si difiere de la tasa del archivo
+    int out_rate = kRate, in_rate = 0;
+    std::vector<float> nat;        // salida de swr a la tasa del archivo
     AVPacket* pkt = nullptr;
     AVFrame* frame = nullptr;
     int stream = -1;
@@ -45,28 +49,60 @@ struct Decoder::Impl {
         av_channel_layout_default(&out, kChannels);
         if (ctx->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
             av_channel_layout_default(&ctx->ch_layout, ctx->ch_layout.nb_channels);
-        if (swr_alloc_set_opts2(&swr, &out, AV_SAMPLE_FMT_FLT, kRate, &ctx->ch_layout, ctx->sample_fmt,
-                                ctx->sample_rate, 0, nullptr) < 0)
+        in_rate = ctx->sample_rate;
+        if (swr_alloc_set_opts2(&swr, &out, AV_SAMPLE_FMT_FLT, in_rate, &ctx->ch_layout, ctx->sample_fmt,
+                                in_rate, 0, nullptr) < 0)
             return false;
-        return swr_init(swr) >= 0;
+        if (swr_init(swr) < 0) return false;
+        if (sx) { soxr_delete(sx); sx = nullptr; }
+        if (out_rate != in_rate) {
+            soxr_error_t e = nullptr;
+            const soxr_io_spec_t io = soxr_io_spec(SOXR_FLOAT32_I, SOXR_FLOAT32_I);
+            const soxr_quality_spec_t q = soxr_quality_spec(SOXR_VHQ, 0);
+            const soxr_runtime_spec_t rt = soxr_runtime_spec(1);
+            sx = soxr_create(in_rate, out_rate, kChannels, &e, &io, &q, &rt);
+            if (e || !sx) return false;
+        }
+        return true;
+    }
+
+    // Pasa 'nat' (frames a la tasa del archivo) por soxr hacia 'pend'. Con flush=true vacía también la cola del filtro.
+    void resample(bool flush) {
+        const size_t ilen = nat.size() / kChannels;
+        size_t ipos = 0, total = 0;
+        pend.clear();
+        if (!flush && ilen == 0) return;   // soxr_process(NULL) vaciaría el filtro: solo en el flush final
+        for (;;) {
+            const size_t space = std::max<size_t>(4096, static_cast<size_t>(static_cast<double>(ilen - ipos) * out_rate / in_rate) + 256);
+            pend.resize((total + space) * kChannels);
+            size_t idone = 0, odone = 0;
+            soxr_process(sx, ipos < ilen ? nat.data() + ipos * kChannels : nullptr, ilen - ipos, &idone, pend.data() + total * kChannels, space, &odone);
+            ipos += idone; total += odone;
+            if (ipos < ilen) continue;                 // faltó espacio de salida: seguir
+            if (!flush) break;
+            if (odone == 0) break;                     // flush: vaciar hasta que no salga nada más
+        }
+        pend.resize(total * kChannels);
     }
 
     // Convierte (o vacía si f == nullptr) y aplica el descarte de seek.
     void convert(const AVFrame* f) {
         const int in_n = f ? f->nb_samples : 0;
         const int cap = swr_get_out_samples(swr, in_n) + 64;
-        pend.assign(static_cast<size_t>(cap) * kChannels, 0.f);
+        nat.assign(static_cast<size_t>(cap) * kChannels, 0.f);
         pend_pos = 0;
-        uint8_t* o[1] = {reinterpret_cast<uint8_t*>(pend.data())};
+        uint8_t* o[1] = {reinterpret_cast<uint8_t*>(nat.data())};
         int n = swr_convert(swr, o, cap, f ? const_cast<const uint8_t**>(f->extended_data) : nullptr, in_n);
         if (n < 0) n = 0;
-        pend.resize(static_cast<size_t>(n) * kChannels);
+        nat.resize(static_cast<size_t>(n) * kChannels);
+        if (sx) resample(f == nullptr);
+        else pend.swap(nat);
 
         if (f && seek_target_us >= 0) {
             int64_t ts = f->best_effort_timestamp;
             if (ts != AV_NOPTS_VALUE) {
                 const int64_t start_us = av_rescale_q(ts, tb, AVRational{1, 1000000});
-                const int64_t drop = (seek_target_us - start_us) * kRate / 1000000;
+                const int64_t drop = (seek_target_us - start_us) * out_rate / 1000000;
                 if (drop > 0) pend_pos = std::min<size_t>(pend.size(), static_cast<size_t>(drop) * kChannels);
             }
             seek_target_us = -1;
@@ -77,11 +113,12 @@ struct Decoder::Impl {
 Decoder::Decoder(std::unique_ptr<Impl> p) : p_(std::move(p)) {}
 Decoder::~Decoder() = default;
 
-std::unique_ptr<Decoder> Decoder::open(const char* utf8_path, std::string& err, int64_t start_ms, int64_t end_ms) {
+std::unique_ptr<Decoder> Decoder::open(const char* utf8_path, std::string& err, int64_t start_ms, int64_t end_ms, int out_rate) {
     auto p = std::make_unique<Impl>();
+    p->out_rate = out_rate > 0 ? out_rate : kRate;
     p->start_ms = std::max<int64_t>(0, start_ms);
     p->end_ms = end_ms;
-    if (end_ms >= 0) p->limit_frames = std::max<int64_t>(0, end_ms - p->start_ms) * kRate / 1000;
+    if (end_ms >= 0) p->limit_frames = std::max<int64_t>(0, end_ms - p->start_ms) * p->out_rate / 1000;
     auto fail = [&](const char* what, int rc) {
         char buf[128] = {};
         av_strerror(rc, buf, sizeof buf);
@@ -112,6 +149,9 @@ std::unique_ptr<Decoder> Decoder::open(const char* utf8_path, std::string& err, 
     return d;
 }
 
+int Decoder::native_rate() const { return p_->in_rate; }
+int Decoder::out_rate() const { return p_->out_rate; }
+
 int64_t Decoder::duration_ms() const {
     const Impl& i = *p_;
     int64_t file_ms = 0;
@@ -127,7 +167,7 @@ int64_t Decoder::duration_ms() const {
 int64_t Decoder::remaining_frames() const {
     const int64_t d = duration_ms();
     if (d <= 0) return -1;
-    return std::max<int64_t>(0, d * kRate / 1000 - p_->pos_frames);
+    return std::max<int64_t>(0, d * p_->out_rate / 1000 - p_->pos_frames);
 }
 
 bool Decoder::seek_ms(int64_t ms) {
@@ -141,7 +181,7 @@ bool Decoder::seek_ms(int64_t ms) {
     i.pend_pos = 0;
     i.draining = i.done = false;
     i.seek_target_us = us;
-    i.pos_frames = ms * kRate / 1000;
+    i.pos_frames = ms * i.out_rate / 1000;
     return true;
 }
 

@@ -28,6 +28,10 @@ internal static partial class NativeCore
     [LibraryImport(Lib, EntryPoint = "vibra_set_replaygain")] internal static partial int SetReplayGain(IntPtr p, int mode, float preampDb, float fallbackDb, int preventClip);
     [LibraryImport(Lib, EntryPoint = "vibra_set_crossfade")] internal static partial int SetCrossfade(IntPtr p, int ms);
     [LibraryImport(Lib, EntryPoint = "vibra_eq_response")] internal static partial int EqResponse(float preampDb, ReadOnlySpan<NativeBand> bands, int n, int sampleRate, ReadOnlySpan<float> freqs, int count, Span<float> outDb);
+    [LibraryImport(Lib, EntryPoint = "vibra_output_count")] internal static partial int OutputCount(IntPtr p);
+    [LibraryImport(Lib, EntryPoint = "vibra_output_name")] internal static unsafe partial int OutputName(IntPtr p, int index, byte* buf, int cap);
+    [LibraryImport(Lib, EntryPoint = "vibra_set_output")] internal static partial int SetOutput(IntPtr p, int index, int exclusive, int followRate, int dither);
+    [LibraryImport(Lib, EntryPoint = "vibra_output_state")] internal static partial int OutputState(IntPtr p, out int rate, out int bits, out int exclusive);
     [LibraryImport(Lib, EntryPoint = "vibra_last_error")] internal static partial IntPtr LastError(IntPtr p);
 
     [StructLayout(LayoutKind.Sequential)] internal struct NativeBand { public int Type; public float Freq, Q, GainDb; }

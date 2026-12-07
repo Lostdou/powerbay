@@ -6,12 +6,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # FFmpeg viene de vcpkg (toolchain en CMakePresets.json)
 find_package(FFMPEG REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SOXR REQUIRED IMPORTED_TARGET soxr)
 
 add_library(vibracore_obj OBJECT src/decoder.cpp src/dsp.cpp src/player.cpp src/miniaudio_impl.cpp)
 target_include_directories(vibracore_obj PUBLIC include src)
 target_include_directories(vibracore_obj SYSTEM PUBLIC ${FFMPEG_INCLUDE_DIRS})
 target_link_directories(vibracore_obj PUBLIC ${FFMPEG_LIBRARY_DIRS})
-target_link_libraries(vibracore_obj PUBLIC ${FFMPEG_LIBRARIES})
+target_link_libraries(vibracore_obj PUBLIC ${FFMPEG_LIBRARIES} PkgConfig::SOXR)
 target_compile_definitions(vibracore_obj PUBLIC
   VIBRA_BUILDING
   VIBRA_VER_MAJOR=${PROJECT_VERSION_MAJOR}

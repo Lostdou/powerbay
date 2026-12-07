@@ -30,6 +30,7 @@ public sealed partial class SoundViewModel : ObservableObject
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     private readonly IDspEngine? _dsp;
+    private readonly IOutputEngine? _out;
     private readonly SettingsStore _s;
     private readonly EqPresetStore _store;
     private readonly DispatcherTimer _saveTimer;
@@ -59,11 +60,18 @@ public sealed partial class SoundViewModel : ObservableObject
     [ObservableProperty] private bool _preventClip = true;
     [ObservableProperty] private double _crossfadeSec;
 
+    // Salida
+    public ObservableCollection<string> Devices { get; } = [];
+    [ObservableProperty] private int _deviceIndex;   // 0 = predeterminado de Windows; n = dispositivo n-1
+    [ObservableProperty] private bool _exclusive, _followRate, _dither = true;
+    [ObservableProperty] private string _outputInfo = "", _outputMessage = "";
+    public bool HasOutput => _out is not null;
+
     public bool CanDelete => Selected is { Preset.Source: not "builtin" };
 
-    public SoundViewModel(IDspEngine? dsp, SettingsStore settings, EqPresetStore store)
+    public SoundViewModel(IDspEngine? dsp, IOutputEngine? output, SettingsStore settings, EqPresetStore store)
     {
-        _dsp = dsp; _s = settings; _store = store;
+        _dsp = dsp; _out = output; _s = settings; _store = store;
         foreach (var f in EqBuiltins.GraphicFreqs) Graphic.Add(new BandVm(this, f >= 1000 ? $"{f / 1000:0.#}k" : $"{f:0}"));
         _saveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (_, _) => { _saveTimer.Stop(); Persist(); });
         SeedAutoEq();
@@ -175,6 +183,10 @@ public sealed partial class SoundViewModel : ObservableObject
     partial void OnRgPreampChanged(double value) => ApplyRg();
     partial void OnRgFallbackChanged(double value) => ApplyRg();
     partial void OnPreventClipChanged(bool value) => ApplyRg();
+    partial void OnDeviceIndexChanged(int value) => ApplyOutput();
+    partial void OnExclusiveChanged(bool value) => ApplyOutput();
+    partial void OnFollowRateChanged(bool value) => ApplyOutput();
+    partial void OnDitherChanged(bool value) => ApplyOutput();
     partial void OnCrossfadeSecChanged(double value) { if (!_loading) { _dsp?.SetCrossfade((int)(value * 1000)); Dirty(); } }
 
     private void Changed()
@@ -189,6 +201,36 @@ public sealed partial class SoundViewModel : ObservableObject
     private void ApplyTone() { if (_loading) return; _dsp?.SetTone(ToneEnabled, (float)Bass, (float)Treble); Dirty(); }
     private void ApplyLimiter() { if (_loading) return; _dsp?.SetLimiter(LimiterEnabled, (float)Ceiling); Dirty(); }
     private void ApplyRg() { if (_loading) return; _dsp?.SetReplayGain((ReplayGainMode)RgMode, (float)RgPreamp, (float)RgFallback, PreventClip); Dirty(); }
+    private void ApplyOutput()
+    {
+        if (_loading || _out is null || DeviceIndex < 0) return;
+        try { OutputMessage = _out.SetOutput(DeviceIndex - 1, Exclusive, FollowRate, Dither) ?? ""; }
+        catch (VibraException ex) { OutputMessage = ex.Message; }
+        RefreshOutput();
+        Dirty();
+    }
+
+    /// <summary>Muestra la tasa y profundidad con que está abierto el dispositivo (la tasa cambia sola con "seguir archivo").</summary>
+    public void RefreshOutput()
+    {
+        if (_out is null) return;
+        var s = _out.Output;
+        OutputInfo = s.SampleRate > 0 ? $"{s.SampleRate / 1000.0:0.###} kHz · {(s.Bits == 32 && !s.Exclusive ? "32 bit float" : $"{s.Bits} bit")} · {(s.Exclusive ? "WASAPI exclusivo" : "WASAPI compartido")}" : "";
+    }
+
+    private void LoadOutput()
+    {
+        if (_out is null) return;
+        _loading = true;
+        Devices.Clear(); Devices.Add("Predeterminado de Windows");
+        foreach (var d in _out.Devices()) Devices.Add(d);
+        var saved = _s.Get("out.device");
+        DeviceIndex = saved is null ? 0 : Math.Max(0, Devices.IndexOf(saved));
+        Exclusive = _s.GetBool("out.exclusive", false); FollowRate = _s.GetBool("out.follow", false); Dither = _s.GetBool("out.dither", true);
+        _loading = false;
+        if (Exclusive || FollowRate || DeviceIndex > 0 || !Dither) ApplyOutput(); else RefreshOutput();
+    }
+
     private void Dirty() { _saveTimer.Stop(); _saveTimer.Start(); }
 
     private List<EqBand> ToBands() => _bands.Select(b => new EqBand(b.Type switch { "lowshelf" => BandType.LowShelf, "highshelf" => BandType.HighShelf, _ => BandType.Peak },
@@ -243,6 +285,7 @@ public sealed partial class SoundViewModel : ObservableObject
         _loading = false;
         ApplyEq(); ApplyTone(); ApplyLimiter(); ApplyRg();
         _dsp?.SetCrossfade((int)(CrossfadeSec * 1000));
+        LoadOutput();
         RedrawCurve();
         _saveTimer.Stop();
     }
@@ -257,6 +300,8 @@ public sealed partial class SoundViewModel : ObservableObject
             _s.SetBool("limiter.enabled", LimiterEnabled); _s.SetDouble("limiter.ceiling", Ceiling);
             _s.SetDouble("rg.mode", RgMode); _s.SetDouble("rg.preamp", RgPreamp); _s.SetDouble("rg.fallback", RgFallback); _s.SetBool("rg.clip", PreventClip);
             _s.SetDouble("xfade.sec", CrossfadeSec);
+            _s.Set("out.device", DeviceIndex > 0 && DeviceIndex < Devices.Count ? Devices[DeviceIndex] : "");
+            _s.SetBool("out.exclusive", Exclusive); _s.SetBool("out.follow", FollowRate); _s.SetBool("out.dither", Dither);
         }
         catch { /* no bloquea la UI por un fallo al guardar */ }
     }

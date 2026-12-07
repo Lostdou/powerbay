@@ -105,7 +105,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) { Status = "Sin salida de audio: " + ex.Message; }
 
-        Sound = new SoundViewModel(_player, _settings, new EqPresetStore(db));
+        Sound = new SoundViewModel(_player, _player, _settings, new EqPresetStore(db));
         RestoreQueue();
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Normal, (_, _) => OnTick());
         _timer.Start();

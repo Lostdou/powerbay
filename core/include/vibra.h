@@ -16,9 +16,9 @@ extern "C" {
 #  define VIBRA_API __attribute__((visibility("default")))
 #endif
 
-#define VIBRA_ABI_VERSION 4
+#define VIBRA_ABI_VERSION 5
 
-enum { VIBRA_OK = 0, VIBRA_E_OPEN = -1, VIBRA_E_FORMAT = -2, VIBRA_E_DEVICE = -3, VIBRA_E_ARG = -4 };
+enum { VIBRA_OK = 0, VIBRA_E_OPEN = -1, VIBRA_E_FORMAT = -2, VIBRA_E_DEVICE = -3, VIBRA_E_ARG = -4, VIBRA_E_RATE = -5 };
 enum { VIBRA_STATE_IDLE = 0, VIBRA_STATE_PLAYING = 1, VIBRA_STATE_PAUSED = 2, VIBRA_STATE_ENDED = 3 };
 
 typedef struct vibra_player vibra_player; /* handle opaco */
@@ -65,6 +65,15 @@ VIBRA_API int vibra_eq_response(float preamp_db, const vibra_band* bands, int n,
 VIBRA_API int vibra_set_replaygain(vibra_player*, int mode, float preamp_db, float fallback_db, int prevent_clip);
 /* Crossfade entre pistas encadenadas con vibra_set_next; 0 = gapless puro. Curva de potencia constante. */
 VIBRA_API int vibra_set_crossfade(vibra_player*, int ms);
+
+/* ---- Salida ---- */
+/* Dispositivos de reproducción. index -1 = el predeterminado de Windows. */
+VIBRA_API int vibra_output_count(vibra_player*);
+VIBRA_API int vibra_output_name(vibra_player*, int index, char* utf8_buf, int cap);
+/* exclusive: WASAPI exclusivo (bit-perfect si no hay DSP). follow_rate: en exclusivo, abrir el dispositivo a la tasa del
+ * archivo (sin remuestreo). dither: TPDF al convertir a 16/24 bit cuando la señal fue procesada. Reabre la pista actual. */
+VIBRA_API int vibra_set_output(vibra_player*, int index, int exclusive, int follow_rate, int dither);
+VIBRA_API int vibra_output_state(const vibra_player*, int* rate, int* bits, int* exclusive);
 
 VIBRA_API const char* vibra_last_error(const vibra_player*);
 

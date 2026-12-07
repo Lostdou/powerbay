@@ -13,7 +13,7 @@ public sealed class VibraException(string message, int code) : Exception(message
 public readonly record struct PlaybackPosition(int Serial, TimeSpan Position, TimeSpan Duration);
 
 /// <summary>Reproductor sobre el core nativo. Un hilo cualquiera puede llamar; el audio corre en el core.</summary>
-public sealed unsafe class Player : IAudioEngine, IDspEngine, IDisposable
+public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IDisposable
 {
     private IntPtr _h;
 
@@ -70,6 +70,35 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IDisposable
     public void SetLimiter(bool enabled, float ceilingDb) => Check(NativeCore.SetLimiter(H, enabled ? 1 : 0, ceilingDb), "limitador");
     public void SetReplayGain(ReplayGainMode mode, float preampDb, float fallbackDb, bool preventClip) =>
         Check(NativeCore.SetReplayGain(H, (int)mode, preampDb, fallbackDb, preventClip ? 1 : 0), "ReplayGain");
+    public IReadOnlyList<string> Devices()
+    {
+        var n = NativeCore.OutputCount(H);
+        var list = new List<string>(n);
+        Span<byte> buf = stackalloc byte[512];
+        for (var i = 0; i < n; i++)
+        {
+            fixed (byte* b = buf)
+            {
+                if (NativeCore.OutputName(H, i, b, buf.Length) != 0) continue;
+                list.Add(Marshal.PtrToStringUTF8((IntPtr)b) ?? $"Dispositivo {i}");
+            }
+        }
+        return list;
+    }
+
+    public string? SetOutput(int device, bool exclusive, bool followFileRate, bool dither)
+    {
+        var rc = NativeCore.SetOutput(H, device, exclusive ? 1 : 0, followFileRate ? 1 : 0, dither ? 1 : 0);
+        var msg = Marshal.PtrToStringUTF8(NativeCore.LastError(H));
+        if (rc != 0) throw new VibraException($"Error al cambiar la salida: {msg} (código {rc})", rc);
+        return string.IsNullOrEmpty(msg) ? null : msg;
+    }
+
+    public OutputState Output
+    {
+        get { NativeCore.OutputState(H, out var r, out var b, out var x); return new(r, b, x != 0); }
+    }
+
     public void SetCrossfade(int ms) => Check(NativeCore.SetCrossfade(H, ms), "crossfade");
 
     /// <summary>Respuesta en frecuencia (dB) de preamp + bandas, para dibujar la curva. No necesita dispositivo de audio.</summary>

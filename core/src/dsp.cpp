@@ -141,6 +141,21 @@ void Dsp::limit(float* io, size_t frames) {
     }
 }
 
+void Dsp::set_rate(double fs) {
+    fs_ = fs;
+    rel_ = 1.0 - std::exp(-1.0 / (0.1 * fs));
+    for (auto& b : eq_) b = Biquad{};
+    tone_[0] = tone_[1] = Biquad{};
+    limiter_was_on_ = false;
+    neq_ = 0;
+    apply(cur_);
+}
+
+bool Dsp::active() const {
+    const DspParams& p = cur_;
+    return (p.eq_on && (p.preamp_db != 0.f || neq_ > 0)) || (p.tone_on && (p.bass_db != 0.f || p.treble_db != 0.f)) || p.limiter_on;
+}
+
 void Dsp::process(float* io, size_t frames) {
     if (seq_.load(std::memory_order_acquire) != applied_seq_) {
         DspParams p;

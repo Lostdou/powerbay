@@ -130,6 +130,18 @@
         </Grid>
         <TextBlock Text="0 s = reproducción sin cortes (gapless). Con más, las pistas se mezclan al final/inicio." FontSize="11" Foreground="#6B7280" />
       </StackPanel>
+
+      <!-- Salida -->
+      <StackPanel Spacing="8" IsVisible="{Binding HasOutput}">
+        <TextBlock Text="Salida" FontSize="18" FontWeight="SemiBold" />
+        <ComboBox ItemsSource="{Binding Devices}" SelectedIndex="{Binding DeviceIndex}" HorizontalAlignment="Stretch" />
+        <CheckBox Content="WASAPI exclusivo (bit-perfect; el dispositivo deja de estar disponible para otras apps)" IsChecked="{Binding Exclusive}" />
+        <CheckBox Content="Seguir la tasa de muestreo del archivo (solo en exclusivo)" IsChecked="{Binding FollowRate}" IsEnabled="{Binding Exclusive}" />
+        <CheckBox Content="Dither al convertir a 16/24 bit cuando la señal se procesa" IsChecked="{Binding Dither}" />
+        <TextBlock Text="{Binding OutputInfo}" Foreground="#9AA3B2" />
+        <TextBlock Text="{Binding OutputMessage}" Foreground="#E0A030" TextWrapping="Wrap" IsVisible="{Binding OutputMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        <TextBlock Text="Sin EQ, tono ni volumen (y sin ReplayGain) la salida es idéntica a la del archivo en 16/24/32 bit." FontSize="11" Foreground="#6B7280" TextWrapping="Wrap" />
+      </StackPanel>
     </StackPanel>
   </ScrollViewer>
 </UserControl>

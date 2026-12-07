@@ -11,6 +11,17 @@ p.Open(args[0]);
 if (p.Now is null) { Console.WriteLine("sin posición tras Open"); return 1; }
 Console.WriteLine($"duración={p.Duration.TotalSeconds:F3} s");
 
+if (args.Contains("--exclusive"))   // prueba breve y en silencio: toma el dispositivo ~1 s
+{
+    p.Volume = 0f; p.Play(); Thread.Sleep(200);
+    var w = p.SetOutput(-1, true, true, true);
+    Console.WriteLine($"exclusivo: {p.Output} aviso={w ?? "(ninguno)"} estado={p.State}");
+    Thread.Sleep(800);
+    p.SetOutput(-1, false, false, true);
+    Console.WriteLine($"vuelta a compartido: {p.Output}");
+    return 0;
+}
+
 if (args.Contains("--test"))
 {
     int fail = 0;
@@ -51,6 +62,20 @@ if (args.Contains("--test"))
         Check(true, "setters DSP aceptados por el core");
     }
     catch (VibraException ex) { Check(false, "setters DSP: " + ex.Message); }
+    // Salida: lista de dispositivos, estado y reabrir en compartido (no toca exclusivo: no robar el dispositivo)
+    try
+    {
+        var devs = p.Devices(); var st = p.Output;
+        Check(devs.Count > 0 && st.SampleRate >= 8000 && st.Bits >= 16, $"salida: {devs.Count} dispositivo(s), {st.SampleRate} Hz / {st.Bits} bit");
+        p.Open(args[0]); p.Seek(TimeSpan.FromSeconds(10)); p.Play(); Thread.Sleep(300);
+        var b = p.Now!.Value; p.SetOutput(-1, false, false, true); Thread.Sleep(300); var a = p.Now!.Value;
+        Check(a.Serial == b.Serial && p.State == PlayerState.Playing && a.Position > b.Position && a.Position - b.Position < TimeSpan.FromMilliseconds(1500),
+            $"SetOutput en reproducción retoma ({b.Position.TotalMilliseconds:F0} -> {a.Position.TotalMilliseconds:F0} ms, mismo serial)");
+        p.Pause();
+        var warn = p.SetOutput(-1, false, false, true);
+        Check(p.Output.SampleRate > 0 && p.State != PlayerState.Playing, $"SetOutput compartido OK (estado={p.State}, {p.Output}){(warn is null ? "" : " (" + warn + ")")}");
+    }
+    catch (VibraException ex) { Check(false, "salida: " + ex.Message); }
     Console.WriteLine(fail == 0 ? "M0 OK" : $"M0 FALLÓ ({fail})");
     return fail;
 }

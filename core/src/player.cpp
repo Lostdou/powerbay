@@ -16,7 +16,7 @@ using namespace std::chrono_literals;
 static void data_cb(ma_device* d, void* out, const void*, ma_uint32 frames) {
     auto* p = static_cast<vibra_player*>(d->pUserData);
     p->cb_count.fetch_add(1, std::memory_order_acq_rel);
-    p->render(static_cast<float*>(out), frames);
+    p->render_device(out, frames);
 }
 
 void vibra_player::render(float* o, uint32_t frames) {
@@ -36,30 +36,154 @@ void vibra_player::render(float* o, uint32_t frames) {
         for (size_t i = 0; i < n * vibra::kChannels; ++i) o[i] *= g;
 }
 
-vibra_player::vibra_player(bool with_device) {
-    if (!with_device) return;
-    dev.reset(new ma_device{});
+static float rnd01(uint32_t& s) {   // xorshift32 -> [0,1)
+    s ^= s << 13; s ^= s >> 17; s ^= s << 5;
+    return static_cast<float>(s >> 8) * (1.0f / 16777216.0f);
+}
+
+// float -> entero del dispositivo. Con dither TPDF de 1 LSB (decorrela el error de cuantización). Sin dither es exacto
+// para material de <= 24 bit sin procesar (x = k/2^(b-1) -> k).
+static void convert_out(const float* in, unsigned char* out, uint32_t frames, ma_format f, bool dither, uint32_t& rng) {
+    const size_t n = static_cast<size_t>(frames) * vibra::kChannels;
+    if (f == ma_format_s16) {
+        auto* o = reinterpret_cast<int16_t*>(out);
+        for (size_t i = 0; i < n; ++i) {
+            float x = in[i] * 32768.0f;
+            if (dither) x += rnd01(rng) - rnd01(rng);
+            o[i] = static_cast<int16_t>(std::clamp(std::lrintf(x), -32768L, 32767L));
+        }
+    } else if (f == ma_format_s24) {
+        for (size_t i = 0; i < n; ++i) {
+            float x = in[i] * 8388608.0f;
+            if (dither) x += rnd01(rng) - rnd01(rng);
+            const long v = std::clamp(std::lrintf(x), -8388608L, 8388607L);
+            out[i * 3] = static_cast<unsigned char>(v & 0xFF);
+            out[i * 3 + 1] = static_cast<unsigned char>((v >> 8) & 0xFF);
+            out[i * 3 + 2] = static_cast<unsigned char>((v >> 16) & 0xFF);
+        }
+    } else {   // s32: el float solo tiene 24 bits de mantisa; sin dither
+        auto* o = reinterpret_cast<int32_t*>(out);
+        for (size_t i = 0; i < n; ++i) {
+            const double x = static_cast<double>(in[i]) * 2147483648.0;
+            o[i] = static_cast<int32_t>(std::clamp(std::llrint(x), -2147483648LL, 2147483647LL));
+        }
+    }
+}
+
+// Expuesto para pruebas (fmt = ma_format).
+void vibra_convert_out(const float* in, unsigned char* out, uint32_t frames, int fmt, bool dither, uint32_t& rng) {
+    convert_out(in, out, frames, static_cast<ma_format>(fmt), dither, rng);
+}
+
+void vibra_player::render_device(void* out, uint32_t frames) {
+    const auto f = static_cast<ma_format>(out_fmt.load(std::memory_order_relaxed));
+    if (f == ma_format_f32 || f == ma_format_unknown || scratch.empty()) { render(static_cast<float*>(out), frames); return; }
+    const size_t bps = f == ma_format_s16 ? 2 : f == ma_format_s24 ? 3 : 4;
+    const size_t cap = scratch.size() / vibra::kChannels;
+    auto* bytes = static_cast<unsigned char*>(out);
+    for (uint32_t done = 0; done < frames;) {
+        const uint32_t n = static_cast<uint32_t>(std::min<size_t>(frames - done, cap));
+        render(scratch.data(), n);
+        // Dither solo si la señal se modificó (DSP, volumen, remuestreo, ReplayGain); si no, salida exacta bit a bit.
+        const bool modified = dsp.active() || volume.load(std::memory_order_relaxed) != 1.0f || !exact_path.load(std::memory_order_relaxed);
+        convert_out(scratch.data(), bytes + static_cast<size_t>(done) * vibra::kChannels * bps, n, f, ocfg.dither && modified, rng_state);
+        done += n;
+    }
+}
+
+// ---- dispositivo ----
+static int fmt_bits(ma_format f) { return f == ma_format_s16 ? 16 : f == ma_format_s24 ? 24 : f == ma_format_s32 ? 32 : f == ma_format_f32 ? 32 : 0; }
+
+int vibra_player::enumerate() {
+    dev_names.clear(); dev_ids.clear();
+    if (!ctx) return 0;
+    ma_device_info* pb = nullptr; ma_uint32 pc = 0;
+    if (ma_context_get_devices(ctx.get(), &pb, &pc, nullptr, nullptr) != MA_SUCCESS) return 0;
+    for (ma_uint32 i = 0; i < pc; ++i) {
+        dev_names.emplace_back(pb[i].name);
+        dev_ids.emplace_back(reinterpret_cast<unsigned char*>(&pb[i].id), reinterpret_cast<unsigned char*>(&pb[i].id) + sizeof(ma_device_id));
+    }
+    return static_cast<int>(pc);
+}
+
+void vibra_player::uninit_device() {
+    if (!dev) return;
+    ma_device_uninit(dev.get());
+    dev.reset();
+}
+
+int vibra_player::target_rate_for(int native) const {
+    // Seguir la tasa del archivo solo tiene sentido en exclusivo (el mezclador de Windows ya remuestrea) o sin dispositivo.
+    return (ocfg.follow && (ocfg.exclusive || !dev) && native > 0) ? native : rate.load();
+}
+
+bool vibra_player::init_device(int want_rate, std::string& err) {
+    uninit_device();
+    const ma_device_id* id = nullptr;
+    ma_device_id id_copy{};
+    if (ocfg.index >= 0 && ocfg.index < static_cast<int>(dev_ids.size())) {
+        std::memcpy(&id_copy, dev_ids[static_cast<size_t>(ocfg.index)].data(), sizeof id_copy);
+        id = &id_copy;
+    }
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
-    cfg.playback.format = ma_format_f32;
-    cfg.playback.channels = vibra::kChannels;
-    cfg.sampleRate = vibra::kRate;
-    cfg.performanceProfile = ma_performance_profile_conservative;
     cfg.dataCallback = data_cb;
     cfg.pUserData = this;
-    if (ma_device_init(nullptr, &cfg, dev.get()) != MA_SUCCESS) {
-        dev.reset();
-        throw std::runtime_error("no se pudo abrir el dispositivo de salida");
+    cfg.playback.pDeviceID = id;
+    cfg.playback.channels = vibra::kChannels;
+    cfg.performanceProfile = ma_performance_profile_conservative;
+    ma_result r = MA_ERROR;
+    if (ocfg.exclusive) {
+        // WASAPI exclusivo: se prueba (tasa, formato) hasta que el dispositivo los acepte tal cual (sin conversión interna de miniaudio).
+        cfg.playback.shareMode = ma_share_mode_exclusive;
+        const int rates[] = {want_rate, 48000, 44100, 96000};
+        const ma_format fmts[] = {ma_format_s32, ma_format_s24, ma_format_s16, ma_format_f32};
+        for (const int rt : rates) {
+            if (rt <= 0) continue;
+            for (const ma_format fm : fmts) {
+                cfg.playback.format = fm; cfg.sampleRate = static_cast<ma_uint32>(rt);
+                dev.reset(new ma_device{});
+                r = ma_device_init(ctx.get(), &cfg, dev.get());
+                if (r == MA_SUCCESS && (dev->playback.internalFormat != dev->playback.format || dev->playback.internalSampleRate != dev->sampleRate)) {
+                    ma_device_uninit(dev.get()); r = MA_ERROR;   // miniaudio convertiría por dentro: no es bit-perfect
+                }
+                if (r == MA_SUCCESS) goto opened;
+                dev.reset();
+            }
+            if (rt == want_rate && want_rate > 0) err = "el dispositivo no admite la tasa del archivo en exclusivo; se usa otra";
+        }
+        err = "no se pudo abrir el dispositivo en modo exclusivo; se usa el modo compartido";
+        ocfg.exclusive = false;
     }
-    if (ma_device_start(dev.get()) != MA_SUCCESS) {
-        ma_device_uninit(dev.get());
-        dev.reset();
-        throw std::runtime_error("no se pudo iniciar el dispositivo de salida");
-    }
+    cfg.playback.shareMode = ma_share_mode_shared; cfg.playback.format = ma_format_f32; cfg.sampleRate = 0;
+    dev.reset(new ma_device{});
+    r = ma_device_init(ctx.get(), &cfg, dev.get());
+opened:
+    if (r != MA_SUCCESS) { dev.reset(); err = "no se pudo abrir el dispositivo de salida"; return false; }
+    const auto f = dev->playback.format;
+    out_fmt.store(static_cast<int>(f));
+    out_bits.store(fmt_bits(f));
+    exclusive_on.store(dev->playback.shareMode == ma_share_mode_exclusive);
+    rate.store(static_cast<int>(dev->sampleRate));
+    scratch.assign(static_cast<size_t>(16384) * vibra::kChannels, 0.f);
+    dsp.set_rate(static_cast<double>(dev->sampleRate));
+    if (ma_device_start(dev.get()) != MA_SUCCESS) { uninit_device(); err = "no se pudo iniciar el dispositivo de salida"; return false; }
+    return true;
+}
+
+vibra_player::vibra_player(bool with_device) {
+    if (!with_device) return;
+    ctx.reset(new ma_context{});
+    const ma_backend backends[] = {ma_backend_wasapi};
+    if (ma_context_init(backends, 1, nullptr, ctx.get()) != MA_SUCCESS) { ctx.reset(); throw std::runtime_error("no se pudo iniciar el sistema de audio"); }
+    enumerate();
+    std::string err;
+    if (!init_device(0, err)) { ma_context_uninit(ctx.get()); ctx.reset(); throw std::runtime_error(err); }
 }
 
 vibra_player::~vibra_player() {
     stop_decode_thread();
-    if (dev) ma_device_uninit(dev.get());
+    uninit_device();
+    if (ctx) ma_context_uninit(ctx.get());
 }
 
 void vibra_player::stop_decode_thread() {
@@ -140,7 +264,7 @@ void vibra_player::decode_loop() {
                 const VibraSeg tgt = seek_target;
                 if (dec_serial != tgt.serial) {   // el decoder ya avanzó a otra pista: reabrir la que se oye
                     std::string e;
-                    if (auto nd = vibra::Decoder::open(tgt.path.c_str(), e, tgt.rstart, tgt.rend)) {
+                    if (auto nd = vibra::Decoder::open(tgt.path.c_str(), e, tgt.rstart, tgt.rend, rate.load())) {
                         dec = std::move(nd);
                         dec_serial = tgt.serial;
                         cur_rg = tgt.rg;
@@ -206,12 +330,12 @@ void vibra_player::decode_loop() {
         }
 
         int want = 4096;
-        const int64_t xf = xfade_frames.load(std::memory_order_relaxed);
+        const int64_t xf = xfade_ms.load(std::memory_order_relaxed) * rate.load() / 1000;
         if (xf > 0) {   // ¿toca empezar el crossfade? Se arranca justo cuando faltan F frames para el final de A.
             std::unique_lock lk(mu);
             if (next_dec) {
                 const int64_t rem = dec->remaining_frames();
-                const int64_t F = std::min<int64_t>(xf, next_dec->duration_ms() * vibra::kRate / 1000 / 2);
+                const int64_t F = std::min<int64_t>(xf, next_dec->duration_ms() * rate.load() / 1000 / 2);
                 if (rem >= 0 && F >= 480) {
                     if (rem <= F) {
                         fade.b = std::move(next_dec);
@@ -219,7 +343,7 @@ void vibra_player::decode_loop() {
                         fade.total = std::max<int64_t>(rem, 1);
                         fade.done = 0;
                         VibraSeg s = make_seg(written_total.load() + static_cast<uint64_t>(fade.total / 2), next_serial,
-                                              fade.total / 2 * 1000 / vibra::kRate, *fade.b, next_seg.path.c_str(), next_seg.rstart, next_seg.rend, next_seg.rg);
+                                              fade.total / 2 * 1000 / rate.load(), *fade.b, next_seg.path.c_str(), next_seg.rstart, next_seg.rend, next_seg.rg);
                         segs.push_back(s);
                         trim_segs();
                         fading = true;
@@ -249,23 +373,19 @@ void vibra_player::decode_loop() {
     }
 }
 
-int vibra_player::open(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err) {
-    auto nd = vibra::Decoder::open(utf8_path, err, start_ms, end_ms);
-    if (!nd) return VIBRA_E_OPEN;
-    playing.store(false);
-    hold.store(true, std::memory_order_release);
-    wait_callback_ack();
-    stop_decode_thread();
+// Con el hilo de decode parado y el consumidor en hold: instala 'nd' como decoder actual y arranca el hilo.
+void vibra_player::install(std::unique_ptr<vibra::Decoder> nd, int serial, const std::string& path, int64_t rs, int64_t re, const RgInfo& rg, int64_t base_ms) {
     {
         std::lock_guard lk(mu);
         dec = std::move(nd);
         next_dec.reset();
-        dec_serial = ++serial_counter;
+        dec_serial = serial;
         cur_rg = rg;
         segs.clear();
-        segs.push_back(make_seg(0, dec_serial, 0, *dec, utf8_path, start_ms, end_ms, rg));
+        segs.push_back(make_seg(0, serial, base_ms, *dec, path.c_str(), rs, re, rg));
         seek_pending = false;
     }
+    exact_path.store(dec->native_rate() == dec->out_rate() && rg_mode.load() == 0);
     ring.reset();
     written_total.store(0);
     consumed_total.store(0);
@@ -274,18 +394,74 @@ int vibra_player::open(const char* utf8_path, int64_t start_ms, int64_t end_ms, 
     opened.store(true);
     hold.store(false, std::memory_order_release);
     th = std::thread([this] { decode_loop(); });
+}
+
+int vibra_player::open(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err) {
+    auto nd = vibra::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
+    if (!nd) return VIBRA_E_OPEN;
+    playing.store(false);
+    hold.store(true, std::memory_order_release);
+    wait_callback_ack();
+    stop_decode_thread();
+    if (const int target = target_rate_for(nd->native_rate()); target != rate.load()) {   // seguir la tasa del archivo
+        if (dev) { std::string e2; if (!init_device(target, e2)) err = e2; else if (!e2.empty()) err = e2; }
+        else { rate.store(target); dsp.set_rate(target); }
+        nd = vibra::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
+        if (!nd) return VIBRA_E_OPEN;
+    }
+    install(std::move(nd), ++serial_counter, utf8_path, start_ms, end_ms, rg, 0);
     return dec_serial;
 }
 
 int vibra_player::set_next(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err) {
     if (!opened.load()) return VIBRA_E_ARG;
-    auto nd = vibra::Decoder::open(utf8_path, err, start_ms, end_ms);
+    auto nd = vibra::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
     if (!nd) return VIBRA_E_OPEN;
+    if (target_rate_for(nd->native_rate()) != rate.load()) {   // otra tasa: hay que reconfigurar el dispositivo, no se puede encadenar sin hueco
+        err = "la pista siguiente usa otra tasa de muestreo";
+        return VIBRA_E_RATE;
+    }
     std::lock_guard lk(mu);
     next_dec = std::move(nd);
     next_serial = ++serial_counter;
     next_seg = VibraSeg{0, next_serial, 0, next_dec->duration_ms(), utf8_path, start_ms, end_ms, rg};
     return next_serial;
+}
+
+// Cambia dispositivo/modo/opciones y retoma la pista actual en la misma posición.
+int vibra_player::set_output(int index, bool exclusive, bool follow, bool dither, std::string& err) {
+    ocfg.index = index; ocfg.exclusive = exclusive; ocfg.follow = follow; ocfg.dither = dither;
+    if (!ctx) return VIBRA_OK;   // sin dispositivo: solo se guarda
+    const bool was_playing = playing.load();
+    int serial = 0; int64_t pos = 0, dur = 0;
+    const bool had = opened.load() && !ended.load() && position(serial, pos, dur);   // pista ya terminada: no se reabre
+    VibraSeg cur{};
+    if (had) {
+        std::lock_guard lk(mu);
+        const uint64_t c = consumed_total.load(std::memory_order_acquire);
+        size_t i = 0;
+        while (i + 1 < segs.size() && segs[i + 1].start <= c) ++i;
+        cur = segs[i];
+    }
+    playing.store(false);
+    hold.store(true, std::memory_order_release);
+    wait_callback_ack();
+    stop_decode_thread();
+    int want = 0;
+    if (had && follow && exclusive) { std::string e; if (auto probe = vibra::Decoder::open(cur.path.c_str(), e, cur.rstart, cur.rend, rate.load())) want = probe->native_rate(); }
+    std::string e;
+    enumerate();
+    if (!init_device(want, e)) { err = e; ocfg.exclusive = false; if (!init_device(0, e)) { err = e; return VIBRA_E_DEVICE; } }
+    if (!e.empty()) err = e;
+    if (had) {
+        std::string e2;
+        auto nd = vibra::Decoder::open(cur.path.c_str(), e2, cur.rstart, cur.rend, rate.load());
+        if (!nd) { err = e2; return VIBRA_E_OPEN; }
+        nd->seek_ms(pos);
+        install(std::move(nd), cur.serial, cur.path, cur.rstart, cur.rend, cur.rg, pos);
+        playing.store(was_playing);
+    }
+    return VIBRA_OK;
 }
 
 void vibra_player::clear_next() {
@@ -301,7 +477,7 @@ bool vibra_player::position(int& serial, int64_t& pos_ms, int64_t& dur_ms) const
     while (i + 1 < segs.size() && segs[i + 1].start <= c) ++i;
     auto& s = segs[i];
     serial = s.serial;
-    pos_ms = s.base_ms + static_cast<int64_t>((c - s.start) * 1000 / vibra::kRate);
+    pos_ms = s.base_ms + static_cast<int64_t>((c - s.start) * 1000 / static_cast<uint64_t>(rate.load()));
     dur_ms = s.dur_ms;
     return true;
 }
@@ -346,9 +522,26 @@ int vibra_set_replaygain(vibra_player* p, int mode, float preamp_db, float fallb
     p->rg_mode.store(mode); p->rg_preamp.store(preamp_db); p->rg_fallback.store(fallback_db); p->rg_clip.store(prevent_clip != 0);
     return VIBRA_OK;
 }
+int vibra_output_count(vibra_player* p) { return p ? p->enumerate() : 0; }
+int vibra_output_name(vibra_player* p, int i, char* buf, int cap) {
+    if (!p || !buf || cap <= 0 || i < 0 || i >= static_cast<int>(p->dev_names.size())) return VIBRA_E_ARG;
+    std::snprintf(buf, static_cast<size_t>(cap), "%s", p->dev_names[static_cast<size_t>(i)].c_str());
+    return VIBRA_OK;
+}
+int vibra_set_output(vibra_player* p, int index, int exclusive, int follow_rate, int dither) {
+    if (!p) return VIBRA_E_ARG;
+    p->last_error.clear();
+    try { return p->set_output(index, exclusive != 0, follow_rate != 0, dither != 0, p->last_error); }
+    catch (...) { return VIBRA_E_DEVICE; }
+}
+int vibra_output_state(const vibra_player* p, int* rate, int* bits, int* exclusive) {
+    if (!p || !rate || !bits || !exclusive) return VIBRA_E_ARG;
+    *rate = p->rate.load(); *bits = p->out_bits.load(); *exclusive = p->exclusive_on.load() ? 1 : 0;
+    return VIBRA_OK;
+}
 int vibra_set_crossfade(vibra_player* p, int ms) {
     if (!p || ms < 0 || ms > 30000) return VIBRA_E_ARG;
-    p->xfade_frames.store(static_cast<int64_t>(ms) * vibra::kRate / 1000);
+    p->xfade_ms.store(ms);
     return VIBRA_OK;
 }
 int vibra_set_tone(vibra_player* p, int enabled, float bass_db, float treble_db) {

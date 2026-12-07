@@ -12,11 +12,14 @@ constexpr int kChannels = 2;
 class Decoder {
 public:
     // [start_ms, end_ms) delimita una pista dentro del archivo (CUE); end_ms < 0 = hasta el final.
-    static std::unique_ptr<Decoder> open(const char* utf8_path, std::string& err, int64_t start_ms = 0, int64_t end_ms = -1);
+    // out_rate: tasa de salida. Si difiere de la del archivo se remuestrea con soxr (calidad muy alta).
+    static std::unique_ptr<Decoder> open(const char* utf8_path, std::string& err, int64_t start_ms = 0, int64_t end_ms = -1, int out_rate = kRate);
     ~Decoder();
     Decoder(const Decoder&) = delete;
     Decoder& operator=(const Decoder&) = delete;
 
+    int native_rate() const;           // tasa del archivo
+    int out_rate() const;
     int64_t duration_ms() const;       // de la pista (respeta el rango)
     int64_t remaining_frames() const;  // frames que faltan hasta el fin de la pista; -1 si la duración es desconocida
     // Seek exacto: cae en el paquete previo y descarta muestras hasta `ms`.

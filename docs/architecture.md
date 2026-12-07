@@ -137,7 +137,7 @@ tests/               xUnit (.NET) + core_tests (C++)
 | **M2 Reproductor** | Pantalla S01/S06: portada, waveseek, cola, repeat/shuffle, gapless, SMTC | S01, S06 | queue_items, queue_state |
 | **M3 Resto de must** | Búsqueda, Years/Composers/Genres, ajustes básicos | S02, S05 | settings, tracks_fts |
 | **M4 DSP (F4)** | EQ 10 bandas + preamp, tone, limiter, RG, crossfade, presets/AutoEq | S03 | eq_presets |
-| **M5 Hi-res (F5)** | WASAPI exclusive, soxr, dither | S05 audio | — |
+| **M5 Hi-res (F5)** ✔ | WASAPI exclusive, soxr, dither | S05 audio | — |
 | **M6 Visualizador (F6)** | projectM, espectro | S01 | — |
 | **M7 Pulido (F7)** | Playlists, bookmarks, letras, temas, tray | S04 | playlists, bookmarks |
 
@@ -148,3 +148,12 @@ Criterios de aceptación (gapless sin hueco, scan 10 000 < 60 s, seek ±10 ms, E
 1. Avalonia vs WinUI 3 (se mantiene Avalonia salvo que quieras estética nativa Fluent).
 2. TagLibSharp (.NET) vs TagLib C++: se eligió .NET; reconsiderar si el escaneo no llega a 60 s.
 3. Curva de crossfade: pendiente de medir en el dispositivo.
+
+## M5 — salida hi-res (hecho)
+
+- Decoder remuestrea con soxr (VHQ) a la tasa del motor; misma tasa = bit-exacto. ABI 5.
+- Compartido: dispositivo en f32 a la tasa del mezclador. Exclusivo: se prueban (tasa, formato) en s32/s24/s16/f32 y solo se acepta si el dispositivo los toma sin conversión interna de miniaudio; si no, cae a compartido con aviso.
+- "Seguir tasa del archivo" (solo exclusivo o sin dispositivo): al abrir una pista a otra tasa se reabre el dispositivo; `set_next` devuelve `VIBRA_E_RATE` si la siguiente exige otra tasa y el controlador la abre al terminar la actual (con un corte, inevitable).
+- Conversión f32→s16/s24/s32 en el callback; dither TPDF solo si la señal fue procesada (EQ/tono/volumen/RG/remuestreo). Sin procesar, la salida es idéntica al archivo.
+- `vibra_set_output` reabre la pista actual en la misma posición (mismo serial).
+- Verificado: pruebas del core (x64+x86), puente .NET, exclusivo ~1 s en silencio. Sin verificar de oído ni con DAC hi-res (el dispositivo de prueba solo aceptó 16 bit/48 kHz en exclusivo).

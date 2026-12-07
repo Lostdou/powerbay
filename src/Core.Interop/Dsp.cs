@@ -24,3 +24,15 @@ public interface IDspEngine
     void SetReplayGain(ReplayGainMode mode, float preampDb, float fallbackDb, bool preventClip);
     void SetCrossfade(int ms);
 }
+
+public readonly record struct OutputState(int SampleRate, int Bits, bool Exclusive);
+
+/// <summary>Dispositivo de salida y modo (WASAPI compartido/exclusivo). Cambiar la salida reabre la pista actual en la misma posición.</summary>
+public interface IOutputEngine
+{
+    IReadOnlyList<string> Devices();
+    /// <param name="device">Índice en <see cref="Devices"/>; -1 = predeterminado de Windows.</param>
+    /// <returns>Aviso si hubo que degradar (p. ej. el dispositivo no admitió exclusivo); null si todo OK.</returns>
+    string? SetOutput(int device, bool exclusive, bool followFileRate, bool dither);
+    OutputState Output { get; }
+}

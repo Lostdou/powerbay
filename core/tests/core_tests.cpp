@@ -87,10 +87,10 @@ static bool render_all(vibra_player& p, std::vector<float>& pcm, std::vector<int
 }
 
 // WAV float32 estéreo 48 kHz: sin resampleo, así la costura gapless debe ser bit-exacta.
-static bool write_wav48(const std::string& path, const std::vector<float>& pcm) {
+static bool write_wav48(const std::string& path, const std::vector<float>& pcm, uint32_t rate = 48000) {
     FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) return false;
-    const uint32_t data = static_cast<uint32_t>(pcm.size() * 4), riff = 36 + data, fmtlen = 16, rate = 48000, byterate = rate * 8;
+    const uint32_t data = static_cast<uint32_t>(pcm.size() * 4), riff = 36 + data, fmtlen = 16, byterate = rate * 8;
     const uint16_t tag = 3, ch = 2, align = 8, bits = 32;
     std::fwrite("RIFF", 1, 4, f); std::fwrite(&riff, 4, 1, f); std::fwrite("WAVEfmt ", 1, 8, f);
     std::fwrite(&fmtlen, 4, 1, f); std::fwrite(&tag, 2, 1, f); std::fwrite(&ch, 2, 1, f);
@@ -99,10 +99,10 @@ static bool write_wav48(const std::string& path, const std::vector<float>& pcm) 
     return std::fclose(f) == 0;
 }
 
-static std::vector<float> decode_all(const std::string& path, int64_t start_ms = 0, int64_t end_ms = -1) {
+static std::vector<float> decode_all(const std::string& path, int64_t start_ms = 0, int64_t end_ms = -1, int out_rate = vibra::kRate) {
     std::string err;
     std::vector<float> out, tmp(4096 * 2);
-    auto d = vibra::Decoder::open(path.c_str(), err, start_ms, end_ms);
+    auto d = vibra::Decoder::open(path.c_str(), err, start_ms, end_ms, out_rate);
     if (!d) return out;
     for (int n; (n = d->read(tmp.data(), 4096)) > 0;) out.insert(out.end(), tmp.begin(), tmp.begin() + n * 2);
     return out;
@@ -311,12 +311,127 @@ static int test_crossfade() {
     return 0;
 }
 
+// ---- Remuestreo (soxr) ----
+static int test_resampler() {
+    std::string err;
+    const std::string wav = (std::filesystem::temp_directory_path() / "vibra_rs_test.wav").string();
+    constexpr int kIn = 44100;
+    // 1) Alineación: un impulso en la muestra 10000 (44.1 kHz) debe caer en 10000*48000/44100 = 10884.35 (±1.5 frames).
+    {
+        std::vector<float> pcm(static_cast<size_t>(kIn) * 2, 0.f);
+        pcm[10000 * 2] = pcm[10000 * 2 + 1] = 1.0f;
+        CHECK(write_wav48(wav, pcm, kIn));
+        const auto out = decode_all(wav);                        // salida a 48 kHz
+        size_t pk = 0; float mx = 0;
+        for (size_t i = 0; i < out.size() / 2; ++i) if (std::fabs(out[i * 2]) > mx) { mx = std::fabs(out[i * 2]); pk = i; }
+        std::printf("resampler: impulso en frame %zu (esperado 10884.35), frames=%zu (esperado %d)\n", pk, out.size() / 2, 48000);
+        CHECK(std::fabs(static_cast<double>(pk) - 10884.35) < 1.5);
+        CHECK(std::abs(static_cast<long>(out.size() / 2) - 48000) <= 2);   // largo exacto: la cola del filtro se vacía al final
+    }
+    // 2) Calidad: seno de 1 kHz; el residuo tras ajustar amplitud/fase debe estar muy por debajo de -100 dB.
+    {
+        std::vector<float> pcm(static_cast<size_t>(kIn) * 2);
+        for (int i = 0; i < kIn; ++i) pcm[i * 2] = pcm[i * 2 + 1] = static_cast<float>(0.5 * std::sin(2 * 3.14159265358979323846 * 1000.0 * i / kIn));
+        CHECK(write_wav48(wav, pcm, kIn));
+        const auto out = decode_all(wav);
+        const size_t a = 4800, b = out.size() / 2 - 4800;        // sin los bordes (arranque/cola del filtro)
+        double sc = 0, ss = 0, cc = 0, sy = 0, cy = 0;
+        for (size_t i = a; i < b; ++i) {
+            const double w = 2 * 3.14159265358979323846 * 1000.0 * i / 48000, s = std::sin(w), c = std::cos(w), y = out[i * 2];
+            ss += s * s; cc += c * c; sc += s * c; sy += s * y; cy += c * y;
+        }
+        const double det = ss * cc - sc * sc, A = (sy * cc - cy * sc) / det, B = (cy * ss - sy * sc) / det;
+        double e = 0, p = 0;
+        for (size_t i = a; i < b; ++i) {
+            const double w = 2 * 3.14159265358979323846 * 1000.0 * i / 48000, y = out[i * 2], r = y - (A * std::sin(w) + B * std::cos(w));
+            e += r * r; p += y * y;
+        }
+        const double db = 10 * std::log10(e / p);
+        std::printf("resampler: amplitud=%.5f, residuo=%.1f dB\n", std::hypot(A, B), db);
+        CHECK(std::fabs(std::hypot(A, B) - 0.5) < 1e-3);
+        CHECK(db < -100.0);
+    }
+    // 3) Misma tasa: sin remuestreo -> bit-exacto.
+    {
+        std::vector<float> pcm(static_cast<size_t>(kIn) * 2);
+        for (size_t i = 0; i < pcm.size(); ++i) pcm[i] = static_cast<float>(std::sin(i * 0.001) * 0.7);
+        CHECK(write_wav48(wav, pcm, kIn));
+        const auto out = decode_all(wav, 0, -1, kIn);
+        CHECK(out == pcm);
+        std::puts("resampler: misma tasa = bit-exacto");
+    }
+    std::remove(wav.c_str());
+    return 0;
+}
+
+// M5: conversión a entero (s16/s24/s32) exacta sin dither, dither TPDF acotado, y seguir la tasa del archivo sin remuestrear.
+static int test_output() {
+    // 1) Sin dither: x = k/2^(b-1) -> k exacto, con saturación en los extremos.
+    {
+        std::vector<float> in; std::vector<int> ks;
+        for (int k = -32768; k <= 32767; k += 17) { ks.push_back(k); in.push_back(static_cast<float>(k) / 32768.f); }
+        in.push_back(1.5f); ks.push_back(32767); in.push_back(-1.5f); ks.push_back(-32768);
+        while (in.size() % 2) { in.push_back(0.f); ks.push_back(0); }
+        std::vector<int16_t> o16(in.size());
+        uint32_t rng = 1;
+        vibra_convert_out(in.data(), reinterpret_cast<unsigned char*>(o16.data()), static_cast<uint32_t>(in.size() / 2), 2 /*ma_format_s16*/, false, rng);
+        for (size_t i = 0; i < in.size(); ++i) CHECK(o16[i] == ks[i]);
+        std::vector<unsigned char> o24(in.size() * 3);
+        vibra_convert_out(in.data(), o24.data(), static_cast<uint32_t>(in.size() / 2), 3 /*s24*/, false, rng);
+        for (size_t i = 0; i < in.size(); ++i) {
+            const int v = (o24[i * 3] | (o24[i * 3 + 1] << 8) | (static_cast<int8_t>(o24[i * 3 + 2]) << 16));
+            const int want = in[i] > 1.f ? 8388607 : in[i] < -1.f ? -8388608 : ks[i] * 256;
+            CHECK(v == want);
+        }
+        std::puts("output: s16/s24 sin dither exactos");
+    }
+    // 2) Dither: error medio ~0, acotado a +-1 LSB, y distinto de cero (decorrela).
+    {
+        std::vector<float> in(2 * 100000, 0.25f + 0.3f / 32768.f);   // fracción de LSB constante
+        std::vector<int16_t> o(in.size());
+        uint32_t rng = 12345;
+        vibra_convert_out(in.data(), reinterpret_cast<unsigned char*>(o.data()), 100000, 2, true, rng);
+        double mean = 0; int lo = 1 << 30, hi = -(1 << 30);
+        const double target = in[0] * 32768.0;
+        for (size_t i = 0; i < o.size(); ++i) { mean += o[i]; lo = std::min<int>(lo, o[i]); hi = std::max<int>(hi, o[i]); }
+        mean /= static_cast<double>(o.size());
+        std::printf("output: dither media=%.4f (objetivo %.4f) min=%d max=%d\n", mean, target, lo, hi);
+        CHECK(std::fabs(mean - target) < 0.02);
+        CHECK(hi - lo >= 2 && hi - lo <= 4);
+    }
+    // 3) Seguir tasa (sin dispositivo): 44.1 kHz -> el motor pasa a 44.1 kHz y entrega las muestras nativas sin tocar.
+    {
+        const std::string wav = (std::filesystem::temp_directory_path() / "vibra_rate_test.wav").string();
+        std::vector<float> pcm(44100 * 2);
+        for (size_t i = 0; i < pcm.size(); ++i) pcm[i] = static_cast<float>(std::sin(i * 0.002) * 0.6);
+        CHECK(write_wav48(wav, pcm, 44100));
+        vibra_player p(false);
+        std::string err;
+        CHECK(p.set_output(-1, false, true, true, err) == VIBRA_OK);   // follow sin exclusivo: sin dispositivo aplica
+        CHECK(p.rate.load() == 48000);
+        CHECK(p.open(wav.c_str(), 0, -1, RgInfo{}, err) > 0);
+        CHECK(p.rate.load() == 44100);
+        CHECK(p.exact_path.load());
+        std::vector<float> got; std::vector<int> serials;
+        CHECK(render_all(p, got, serials));
+        CHECK(got == pcm);
+        std::puts("output: seguir tasa 44100 sin remuestreo, bit-exacto");
+        // siguiente pista a otra tasa: no se puede encadenar
+        CHECK(write_wav48(wav, std::vector<float>(48000 * 2, 0.f), 48000));
+        CHECK(p.open(wav.c_str(), 0, -1, RgInfo{}, err) > 0);
+        CHECK(p.rate.load() == 48000);
+        std::remove(wav.c_str());
+    }
+    return 0;
+}
+
 int main() {
     CHECK(vibra_abi_version() == VIBRA_ABI_VERSION);
     CHECK(vibra_version() > 0);
     CHECK(vibra_pointer_bits() == 32 || vibra_pointer_bits() == 64);
     if (test_ring()) return 1;
-    if (test_replaygain() || test_crossfade()) return 1;
+    if (test_output()) return 1;
+    if (test_resampler() || test_replaygain() || test_crossfade()) return 1;
     if (test_eq_response() || test_eq_time_domain() || test_limiter() || test_dsp_param_race()) return 1;
     if (const char* f = std::getenv("VIBRA_TEST_FILE")) {
         if (test_decode(f)) return 1;

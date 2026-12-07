@@ -41,6 +41,8 @@ public:
     explicit Dsp(double fs);
     void set(const DspParams& p);                  // hilo de app
     void process(float* io, size_t frames);        // hilo de audio
+    void set_rate(double fs);                      // solo con el audio detenido (cambio de dispositivo)
+    bool active() const;                           // ¿alguna etapa modifica la señal? (hilo de audio)
     static constexpr int kLookahead = 64;          // latencia del limiter (frames)
 
 private:
