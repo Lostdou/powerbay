@@ -82,7 +82,7 @@ CREATE INDEX tracks_played   ON tracks(play_count DESC);   -- Most Played
 CREATE INDEX tracks_rating   ON tracks(rating DESC);       -- Top Rated
 
 -- Búsqueda: tabla FTS5 externa, sincronizada por triggers.
-CREATE VIRTUAL TABLE tracks_fts USING fts5(title, artist, album, content='', tokenize='unicode61 remove_diacritics 2');
+CREATE VIRTUAL TABLE tracks_fts USING fts5(title, artist, album, tokenize='unicode61 remove_diacritics 2');  -- rowid = tracks.id
 
 CREATE TABLE playlists (
   id         INTEGER PRIMARY KEY,
