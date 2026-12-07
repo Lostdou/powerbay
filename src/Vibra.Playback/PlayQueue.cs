@@ -42,6 +42,15 @@ public sealed class PlayQueue(Random? rng = null)
         Reorder(Math.Clamp(start, 0, _items.Count - 1));
     }
 
+    /// <summary>Restaura una cola guardada: <paramref name="inPlayOrder"/> ya está en orden de reproducción; no se vuelve a barajar.</summary>
+    public void Restore(IEnumerable<TrackRow> inPlayOrder, int pos, bool shuffle, RepeatMode repeat)
+    {
+        _items.Clear(); _items.AddRange(inPlayOrder);
+        _order = Enumerable.Range(0, _items.Count).ToList();
+        _shuffle = shuffle; Repeat = repeat;
+        _pos = _items.Count == 0 ? -1 : Math.Clamp(pos, 0, _items.Count - 1);
+    }
+
     public void Clear() { _items.Clear(); _order = []; _pos = -1; }
 
     /// <summary>Agrega al final del orden de reproducción.</summary>

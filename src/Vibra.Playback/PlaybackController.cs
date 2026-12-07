@@ -30,6 +30,15 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
         SetPlaying(true);
     }
 
+    /// <summary>Carga una cola guardada y deja la pista actual en pausa en <paramref name="position"/>.</summary>
+    public void Restore(IReadOnlyList<TrackRow> inPlayOrder, int pos, bool shuffle, RepeatMode repeat, TimeSpan position)
+    {
+        Queue.Restore(inPlayOrder, pos, shuffle, repeat);
+        if (!OpenCurrent()) return;
+        if (position > TimeSpan.Zero) engine.Seek(position);
+        SetPlaying(false);
+    }
+
     public void Toggle()
     {
         if (Queue.Current is null) return;

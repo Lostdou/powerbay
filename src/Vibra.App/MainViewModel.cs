@@ -32,6 +32,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
     private readonly LibraryRepo _repo;
     private readonly Scanner _scanner;
+    private readonly SettingsStore _settings;
     private readonly Player? _player;
     private readonly PlaybackController? _pc;
     private readonly DispatcherTimer _timer;
@@ -68,7 +69,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isPlaying;
     [ObservableProperty] private bool _shuffle;
     [ObservableProperty] private RepeatMode _repeat;
-    [ObservableProperty] private double _volume = double.TryParse(Environment.GetEnvironmentVariable("VIBRA_VOLUME"), System.Globalization.CultureInfo.InvariantCulture, out var v0) ? v0 : 0.8;
+    [ObservableProperty] private double _volume = 0.8;
 
     public string PlayGlyph => IsPlaying ? "" : "";
     public string RepeatGlyph => Repeat == RepeatMode.One ? "" : "";
@@ -83,20 +84,58 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var db = LibraryDb.Open(Path.Combine(dir, "library.db"));
         _repo = new LibraryRepo(db);
         _scanner = new Scanner(db);
+        _settings = new SettingsStore(db);
+        Volume = double.TryParse(Environment.GetEnvironmentVariable("VIBRA_VOLUME"), System.Globalization.CultureInfo.InvariantCulture, out var v0)
+            ? v0 : _settings.GetDouble("volume", 0.8);
+        Shuffle = _settings.GetBool("shuffle", false);
+        Repeat = Enum.TryParse<RepeatMode>(_settings.Get("repeat"), out var rm) ? rm : RepeatMode.Off;
 
         try
         {
             _player = new Player { Volume = (float)Volume };
             _pc = new PlaybackController(_player, id => _repo.RecordPlay(id));
+            _pc.Queue.Repeat = Repeat; _pc.Queue.Shuffle = Shuffle;
             _pc.TrackChanged += OnTrackChanged;
             _pc.StateChanged += () => IsPlaying = _pc.IsPlaying;
             _pc.TrackFailed += (t, m) => Status = $"No se pudo abrir «{t.Title}»: {m}";
         }
         catch (Exception ex) { Status = "Sin salida de audio: " + ex.Message; }
 
+        RestoreQueue();
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Normal, (_, _) => OnTick());
         _timer.Start();
         SelectedNav = Nav[0];
+    }
+
+    // ---- persistencia ----
+    private void RestoreQueue()
+    {
+        if (_pc is null || Environment.GetEnvironmentVariable("VIBRA_NO_RESTORE") == "1") return;
+        try
+        {
+            if (_settings.LoadQueue() is not { } q) return;
+            var byId = _repo.TracksByIds(q.TrackIds).ToDictionary(x => x.Id);
+            var rows = q.TrackIds.Where(byId.ContainsKey).Select(i => byId[i]).ToList();   // pistas borradas se omiten
+            if (rows.Count == 0) return;
+            var cur = Math.Min(q.Current, rows.Count - 1);
+            _pc.Restore(rows, cur, Shuffle, Repeat, TimeSpan.FromMilliseconds(q.PositionMs));
+            RefreshQueue();
+        }
+        catch (Exception ex) { Status = "No se pudo restaurar la cola: " + ex.Message; }
+    }
+
+    public void SaveState()
+    {
+        try
+        {
+            _settings.SetDouble("volume", Volume);
+            _settings.SetBool("shuffle", Shuffle);
+            _settings.Set("repeat", Repeat.ToString());
+            if (_pc?.Queue is { Count: > 0 } q)
+                _settings.SaveQueue(new SavedQueue(q.Items.Select(x => x.Id).ToList(), q.Position,
+                    (long)(_pc.Now?.Position.TotalMilliseconds ?? 0), Repeat.ToString().ToLowerInvariant(), Shuffle));
+        }
+        catch { /* al cerrar no se puede avisar; se pierde solo el último estado */ }
     }
 
     // ---- navegación ----
@@ -239,6 +278,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         NowTitle = t?.Title ?? "Nada en reproducción";
         NowArtist = t is null ? "" : string.Join(" — ", new[] { t.Artist, t.Album }.Where(s => !string.IsNullOrEmpty(s)));
         IsPlaying = _pc?.IsPlaying ?? false;
+        SaveState();   // por si la app se cierra de golpe
         if (ShowQueue) RefreshQueue();
         var gen = ++_coverGen;
         if (t is null) { CoverBytes = null; Cover = null; return; }
@@ -251,6 +291,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         _timer.Stop();
+        SaveState();
         _player?.Dispose();
     }
 }

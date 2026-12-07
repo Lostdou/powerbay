@@ -133,3 +133,23 @@ public class PlaybackTests
         Assert.Equal(1, c.Current!.Id);
     }
 }
+
+public class RestoreTests
+{
+    static TrackRow T(int i) => new(i, $"t{i}.flac", $"Song {i}", "A", "B", null, null, null, i, 1, 180_000, "flac", 44100, 16, 2, null, 0, null, 0, 0, 1, 1, null, null, null, null);
+
+    [Fact]
+    public void Restore_opens_paused_at_position_without_reshuffling()
+    {
+        var e = new FakeEngine(); var c = new PlaybackController(e);
+        var order = new[] { 4, 2, 5, 1, 3 }.Select(T).ToList();
+        c.Restore(order, 2, true, RepeatMode.All, TimeSpan.FromSeconds(42));
+        Assert.Equal(5, c.Current!.Id);
+        Assert.Equal("t5.flac", e.Path);
+        Assert.Equal(TimeSpan.FromSeconds(42), e.Pos);
+        Assert.False(c.IsPlaying); Assert.Equal(PlayerState.Paused, e.St);
+        Assert.Equal([4, 2, 5, 1, 3], c.Queue.Items.Select(x => (int)x.Id));   // orden intacto
+        Assert.True(c.Queue.Shuffle); Assert.Equal(RepeatMode.All, c.Queue.Repeat);
+        Assert.Equal("t1.flac", e.NextPath);                                    // precarga la siguiente en el orden guardado
+    }
+}

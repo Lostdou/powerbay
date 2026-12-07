@@ -153,3 +153,28 @@ public class ScannerTests
         Assert.True(r.Elapsed.TotalSeconds < 60, $"escaneo tardó {r.Elapsed.TotalSeconds:F1}s");
     }
 }
+
+public class SettingsTests
+{
+    [Fact]
+    public void Settings_and_queue_roundtrip()
+    {
+        using var t = new TempLibrary();
+        var s = new SettingsStore(t.Db);
+        Assert.Null(s.Get("volume"));
+        Assert.Equal(0.8, s.GetDouble("volume", 0.8));
+        s.SetDouble("volume", 0.35); s.SetBool("shuffle", true); s.Set("volume", "0.5");
+        Assert.Equal(0.5, s.GetDouble("volume", 0));
+        Assert.True(s.GetBool("shuffle", false));
+
+        Assert.Null(s.LoadQueue());
+        t.MakeWav("a.wav", title: "A"); t.MakeWav("b.wav", title: "B");
+        new Scanner(t.Db).ScanAsync(t.Music).GetAwaiter().GetResult();
+        var ids = t.Repo.Tracks().Select(x => x.Id).Reverse().ToList();
+        s.SaveQueue(new SavedQueue(ids, 1, 4321, "all", true));
+        s.SaveQueue(new SavedQueue(ids, 1, 4321, "all", true));   // guardar dos veces no duplica
+        var q = s.LoadQueue()!;
+        Assert.Equal(ids, q.TrackIds); Assert.Equal(1, q.Current); Assert.Equal(4321, q.PositionMs);
+        Assert.Equal("all", q.Repeat); Assert.True(q.Shuffle);
+    }
+}
