@@ -1,6 +1,6 @@
 #pragma once
 #include <atomic>
-#include <condition_variable>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -11,25 +11,52 @@
 
 struct ma_device;
 
-// Estado del reproductor. Reglas de hilos:
-//  - callback de audio: solo lee atómicos y el ring (sin locks, sin alloc).
-//  - hilo de decode: único productor del ring; atiende seek_req.
-//  - hilo de la app: open/play/pause/seek; usa "hold" + cb_count para parar al consumidor antes de tocar el ring.
+// Segmento del ring: un tramo contiguo de una pista. Permite gapless: el hilo de decode encadena pistas en el ring sin
+// huecos y la posición se calcula con los frames consumidos por el callback.
+struct VibraSeg {
+    uint64_t start;       // frame (desde el reset del ring) donde empieza este tramo
+    int serial;           // identidad de la pista (la entrega vibra_open / vibra_set_next)
+    int64_t base_ms;      // posición dentro de la pista en 'start'
+    int64_t dur_ms;
+    std::string path;     // para reabrir si hay un seek sobre una pista ya "pasada" por el decoder
+    int64_t rstart, rend;
+};
+
+// Reglas de hilos:
+//  - callback/render: solo atómicos y ring (sin locks, sin alloc).
+//  - hilo de decode: único productor del ring; único que toca 'dec' mientras corre; atiende seeks.
+//  - hilo de la app: open/set_next/seek/position; usa hold + cb_count para frenar al consumidor antes de resetear el ring.
+//  - 'mu' protege segs/next_*/pending_seek entre hilo de decode y de la app (nunca el de audio).
 struct vibra_player {
-    vibra_player();
+    explicit vibra_player(bool with_device);
     ~vibra_player();
-    int open(const char* utf8_path, std::string& err);
+
+    int open(const char* utf8_path, int64_t start_ms, int64_t end_ms, std::string& err);
+    int set_next(const char* utf8_path, int64_t start_ms, int64_t end_ms, std::string& err);
+    void clear_next();
     int seek(int64_t ms);
+    bool position(int& serial, int64_t& pos_ms, int64_t& dur_ms) const;
+    // Lo que hace el callback de audio; público para probar el motor sin dispositivo.
+    void render(float* out, uint32_t frames);
+
     void stop_decode_thread();
     void decode_loop();
     void wait_callback_ack();
 
-    std::unique_ptr<vibra::Decoder> dec;
+    std::unique_ptr<vibra::Decoder> dec, next_dec;
+    int dec_serial = 0, next_serial = 0, serial_counter = 0;
+    VibraSeg next_seg{};
     vibra::Ring ring;
     std::unique_ptr<ma_device> dev;
     std::thread th;
-    std::atomic<bool> quit{false}, hold{true}, playing{false}, eof{false}, ended{false};
-    std::atomic<int64_t> seek_req{-1}, base_ms{0}, consumed{0}, duration_ms{0};
+    mutable std::mutex mu;
+    std::deque<VibraSeg> segs;
+    bool seek_pending = false;
+    int64_t seek_ms_req = 0;
+    VibraSeg seek_target{};
+
+    std::atomic<bool> quit{false}, hold{true}, playing{false}, eof{false}, ended{false}, opened{false};
+    std::atomic<uint64_t> written_total{0}, consumed_total{0};
     std::atomic<uint32_t> cb_count{0};
     std::atomic<float> volume{1.0f};
     std::string last_error;

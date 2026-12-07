@@ -8,6 +8,7 @@ if (args.Length == 0) return 0;
 
 using var p = new Player();
 p.Open(args[0]);
+if (p.Now is null) { Console.WriteLine("sin posición tras Open"); return 1; }
 Console.WriteLine($"duración={p.Duration.TotalSeconds:F3} s");
 
 if (args.Contains("--test"))

@@ -27,6 +27,9 @@ struct Decoder::Impl {
     size_t pend_pos = 0;         // en floats
     bool draining = false, done = false;
     int64_t seek_target_us = -1; // >=0: descartar hasta este instante
+    int64_t start_ms = 0, end_ms = -1;
+    int64_t pos_frames = 0;      // frames entregados desde el inicio de la pista
+    int64_t limit_frames = -1;   // tope de la pista (rango CUE); -1 = sin tope
 
     ~Impl() {
         swr_free(&swr);
@@ -74,8 +77,11 @@ struct Decoder::Impl {
 Decoder::Decoder(std::unique_ptr<Impl> p) : p_(std::move(p)) {}
 Decoder::~Decoder() = default;
 
-std::unique_ptr<Decoder> Decoder::open(const char* utf8_path, std::string& err) {
+std::unique_ptr<Decoder> Decoder::open(const char* utf8_path, std::string& err, int64_t start_ms, int64_t end_ms) {
     auto p = std::make_unique<Impl>();
+    p->start_ms = std::max<int64_t>(0, start_ms);
+    p->end_ms = end_ms;
+    if (end_ms >= 0) p->limit_frames = std::max<int64_t>(0, end_ms - p->start_ms) * kRate / 1000;
     auto fail = [&](const char* what, int rc) {
         char buf[128] = {};
         av_strerror(rc, buf, sizeof buf);
@@ -101,21 +107,27 @@ std::unique_ptr<Decoder> Decoder::open(const char* utf8_path, std::string& err) 
     p->pkt = av_packet_alloc();
     p->frame = av_frame_alloc();
     if (!p->pkt || !p->frame) return fail("alloc", AVERROR(ENOMEM));
-    return std::unique_ptr<Decoder>(new Decoder(std::move(p)));
+    std::unique_ptr<Decoder> d(new Decoder(std::move(p)));
+    if (d->p_->start_ms > 0 && !d->seek_ms(0)) { err = "seek inicial"; return nullptr; }
+    return d;
 }
 
 int64_t Decoder::duration_ms() const {
     const Impl& i = *p_;
-    if (i.fmt->duration > 0) return i.fmt->duration / 1000;  // AV_TIME_BASE = 1e6
-    const AVStream* st = i.fmt->streams[i.stream];
-    if (st->duration > 0) return av_rescale_q(st->duration, st->time_base, AVRational{1, 1000});
-    return 0;
+    int64_t file_ms = 0;
+    if (i.fmt->duration > 0) file_ms = i.fmt->duration / 1000;  // AV_TIME_BASE = 1e6
+    else {
+        const AVStream* st = i.fmt->streams[i.stream];
+        if (st->duration > 0) file_ms = av_rescale_q(st->duration, st->time_base, AVRational{1, 1000});
+    }
+    const int64_t end = i.end_ms >= 0 ? i.end_ms : file_ms;
+    return std::max<int64_t>(0, end - i.start_ms);
 }
 
 bool Decoder::seek_ms(int64_t ms) {
     Impl& i = *p_;
     if (ms < 0) ms = 0;
-    const int64_t us = ms * 1000;
+    const int64_t us = (i.start_ms + ms) * 1000;
     if (avformat_seek_file(i.fmt, -1, INT64_MIN, us, us, 0) < 0) return false;
     avcodec_flush_buffers(i.ctx);
     i.init_swr();  // descarta el estado interno del resampler
@@ -123,14 +135,21 @@ bool Decoder::seek_ms(int64_t ms) {
     i.pend_pos = 0;
     i.draining = i.done = false;
     i.seek_target_us = us;
+    i.pos_frames = ms * kRate / 1000;
     return true;
 }
 
 int Decoder::read(float* out, int max_frames) {
     Impl& i = *p_;
+    if (i.limit_frames >= 0) {
+        const int64_t left = i.limit_frames - i.pos_frames;
+        if (left <= 0) return 0;
+        max_frames = static_cast<int>(std::min<int64_t>(max_frames, left));
+    }
     for (;;) {
         if (i.pend_pos < i.pend.size()) {
             const int n = std::min<int>(max_frames, static_cast<int>((i.pend.size() - i.pend_pos) / kChannels));
+            i.pos_frames += n;
             std::memcpy(out, i.pend.data() + i.pend_pos, static_cast<size_t>(n) * kChannels * sizeof(float));
             i.pend_pos += static_cast<size_t>(n) * kChannels;
             return n;

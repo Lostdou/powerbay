@@ -12,8 +12,8 @@ namespace vibra {
 class Ring {
 public:
     explicit Ring(size_t frames_pow2 = 1 << 16) : cap_(frames_pow2), buf_(frames_pow2 * 2) {}
-    size_t free_frames() const { return cap_ - (w_.load(std::memory_order_relaxed) - r_.load(std::memory_order_acquire)); }
-    size_t avail_frames() const { return w_.load(std::memory_order_acquire) - r_.load(std::memory_order_relaxed); }
+    size_t free_frames() const { return cap_ - static_cast<size_t>(w_.load(std::memory_order_relaxed) - r_.load(std::memory_order_acquire)); }
+    size_t avail_frames() const { return static_cast<size_t>(w_.load(std::memory_order_acquire) - r_.load(std::memory_order_relaxed)); }
 
     size_t write(const float* in, size_t frames) {
         frames = std::min(frames, free_frames());

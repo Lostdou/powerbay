@@ -11,14 +11,15 @@ constexpr int kChannels = 2;
 
 class Decoder {
 public:
-    static std::unique_ptr<Decoder> open(const char* utf8_path, std::string& err);
+    // [start_ms, end_ms) delimita una pista dentro del archivo (CUE); end_ms < 0 = hasta el final.
+    static std::unique_ptr<Decoder> open(const char* utf8_path, std::string& err, int64_t start_ms = 0, int64_t end_ms = -1);
     ~Decoder();
     Decoder(const Decoder&) = delete;
     Decoder& operator=(const Decoder&) = delete;
 
-    int64_t duration_ms() const;
+    int64_t duration_ms() const;       // de la pista (respeta el rango)
     // Seek exacto: cae en el paquete previo y descarta muestras hasta `ms`.
-    bool seek_ms(int64_t ms);
+    bool seek_ms(int64_t ms);          // relativo al inicio de la pista
     // Hasta max_frames frames. >0 frames escritos, 0 = fin de pista, <0 = error.
     int read(float* out, int max_frames);
 
