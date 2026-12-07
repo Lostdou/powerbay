@@ -59,7 +59,7 @@
       <Setter Property="FontFamily" Value="{StaticResource Glyphs}" />
       <Setter Property="FontSize" Value="22" />
       <Setter Property="Height" Value="50" />
-      <Setter Property="MinWidth" Value="78" />
+      <Setter Property="MinWidth" Value="62" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="CornerRadius" Value="25" />
       <Setter Property="Foreground" Value="#B8FFFFFF" />
@@ -86,6 +86,9 @@
     </Style>
     <Style Selector="Button.over /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="CornerRadius" Value="26" /><Setter Property="Background" Value="#99000000" /></Style>
     <Style Selector="Button.over:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#B0404040" /></Style>
+
+    <Style Selector="Button.over.on"><Setter Property="Foreground" Value="Black" /></Style>
+    <Style Selector="Button.over.on /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#F2FFFFFF" /></Style>
 
     <!-- Botones de transporte: círculos negros -->
     <Style Selector="Button.transport">

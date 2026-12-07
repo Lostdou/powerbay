@@ -9,7 +9,7 @@ using Vibra.Playback;
 
 namespace Vibra.App;
 
-public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders, Playlists, Lyrics, Sound, Visualizer, Appearance }
+public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders, Playlists, Lyrics, Sound, Visualizer, Appearance, MostPlayed, TopRated }
 
 public sealed record NavItem(Section Section, string Name);
 
@@ -67,7 +67,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<NavItem> Nav { get; } =
     [
         new(Section.Songs, "Canciones"), new(Section.Albums, "Álbumes"), new(Section.Artists, "Artistas"),
-        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"), new(Section.Playlists, "Listas"), new(Section.Lyrics, "Letras y marcadores"), new(Section.Sound, "Sonido"), new(Section.Visualizer, "Visualizador"), new(Section.Appearance, "Apariencia"),
+        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"), new(Section.Playlists, "Listas"), new(Section.Lyrics, "Letras y marcadores"), new(Section.Sound, "Sonido"), new(Section.Visualizer, "Visualizador"), new(Section.Appearance, "Apariencia"), new(Section.MostPlayed, "Más reproducidas"), new(Section.TopRated, "Mejor valoradas"),
     ];
     private NavItem N(Section s) => Nav.First(n => n.Section == s);
     private IReadOnlyList<Category>? _cats;
@@ -77,6 +77,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         new(N(Section.Songs), "", "#6E7FD8"), new(N(Section.Folders), "", "#D8A24E"), new(N(Section.Albums), "", "#58B3A0"),
         new(N(Section.Artists), "", "#D86E8A"), new(N(Section.Genres), "", "#9A7FD8"), new(N(Section.Years), "", "#6EB5D8"),
         new(N(Section.Composers), "", "#B5C95A"), new(N(Section.Playlists), "", "#D8805A"),
+        new(N(Section.MostPlayed), "", "#D8C25A"), new(N(Section.TopRated), "", "#E0707A"),
     ];
     /// <summary>Entradas de la pestaña "Menú" (todo lo que no es biblioteca ni sonido).</summary>
     public IReadOnlyList<Category> MenuItems => field ??=
@@ -128,6 +129,56 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _nowTitle = "Nada en reproducción";
     [ObservableProperty] private string _nowArtist = "";
     [ObservableProperty] private string _nowFormat = "";
+    // Me gusta = 5, no me gusta = 1, sin valorar = 0 (misma escala 0..5 de la biblioteca).
+    [ObservableProperty] private int _nowRating;
+    private readonly Dictionary<long, int> _rated = [];   // valoraciones hechas en esta sesión (las filas en cola son inmutables)
+    private long _nowId;
+    private int RatingOf(TrackRow r) => _rated.TryGetValue(r.Id, out var v) ? v : r.Rating;
+    public bool Liked => NowRating >= 4;
+    public bool Disliked => NowRating is > 0 and < 3;
+    public string LikeGlyph => Liked ? "" : "";
+    public string DislikeGlyph => Disliked ? "" : "";
+    partial void OnNowRatingChanged(int value) { foreach (var n in new[] { nameof(Liked), nameof(Disliked), nameof(LikeGlyph), nameof(DislikeGlyph) }) OnPropertyChanged(n); }
+    private void Rate(int v)
+    {
+        if (_nowId == 0) return;
+        var nv = NowRating == v ? 0 : v;
+        _repo.SetRating(_nowId, nv); _rated[_nowId] = nv; NowRating = nv;
+    }
+    [RelayCommand] private void Like() => Rate(5);
+    [RelayCommand] private void Dislike() => Rate(1);
+
+    // ---- temporizador de sueño ----
+    private DateTime? _sleepAt;
+    private bool _sleepAtEnd;
+    private double _fadeBase = -1;
+    [ObservableProperty] private string _sleepText = "";
+    public bool SleepActive => _sleepAt is not null || _sleepAtEnd;
+    /// <summary>minutos &gt; 0: dentro de ese plazo; 0: al terminar la pista actual; &lt; 0: desactivar.</summary>
+    public void SetSleep(int minutes)
+    {
+        RestoreFade();
+        _sleepAt = minutes > 0 ? DateTime.UtcNow.AddMinutes(minutes) : null;
+        _sleepAtEnd = minutes == 0;
+        SleepText = minutes == 0 ? "fin" : "";
+        OnPropertyChanged(nameof(SleepActive));
+    }
+    private void RestoreFade() { if (_fadeBase >= 0 && _player is not null) _player.Volume = (float)Volume; _fadeBase = -1; }
+    private void SleepTick()
+    {
+        if (_sleepAt is { } at)
+        {
+            var left = at - DateTime.UtcNow;
+            if (left <= TimeSpan.Zero) { SetSleep(-1); Pause(); return; }
+            SleepText = TrackItem.Fmt(left);
+            if (left < TimeSpan.FromSeconds(10) && _player is not null)   // baja el volumen en los últimos 10 s
+            {
+                _fadeBase = Volume;
+                _player.Volume = (float)(Volume * left.TotalSeconds / 10);
+            }
+        }
+        else if (_sleepAtEnd && _pc?.IsPlaying == true && DurationMs - PositionMs < 300) { SetSleep(-1); Pause(); }
+    }
     [ObservableProperty] private Bitmap? _cover;
     public byte[]? CoverBytes { get; private set; }
     [ObservableProperty] private double _positionMs;
@@ -286,6 +337,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Header = Nav.First(n => n.Section == s).Name;
         CanGoBack = false;
         if (ShowSound || ShowVisualizer || ShowLyrics || ShowAppearance) return;
+        if (s == Section.MostPlayed) { _groupSection = null; ShowTracks(_repo.Tracks(new TrackFilter(Sort: TrackSort.MostPlayed, OnlyPlayed: true))); return; }
+        if (s == Section.TopRated) { _groupSection = null; ShowTracks(_repo.Tracks(new TrackFilter(Sort: TrackSort.TopRated, OnlyRated: true)).Where(r => RatingOf(r) >= 4).ToList()); return; }
         if (s == Section.Songs) { _groupSection = null; ShowTracks(_repo.Tracks(new TrackFilter(Sort: TrackSort.Title))); return; }
         _groupSection = s;
         IReadOnlyList<GroupRow> g = s switch
@@ -450,7 +503,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void SeekTo(double ms) => _pc?.Seek(TimeSpan.FromMilliseconds(ms));
 
     partial void OnIsPlayingChanged(bool value) => OnPropertyChanged(nameof(PlayGlyph));
-    partial void OnVolumeChanged(double value) { if (_player is not null) _player.Volume = (float)value; }
+    partial void OnVolumeChanged(double value) { if (_player is not null && _fadeBase < 0) _player.Volume = (float)value; }
 
     private void RefreshQueue()
     {
@@ -463,6 +516,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_pc is null) return;
         try { _pc.Tick(); } catch (Exception ex) { Status = ex.Message; }
+        SleepTick();
         if (_pc.Now is not { } n) return;
         DurationMs = Math.Max(1, n.Duration.TotalMilliseconds);
         DurationText = TrackItem.Fmt(n.Duration);
@@ -472,6 +526,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private async void OnTrackChanged(TrackRow? t)
     {
+        _nowId = t?.Id ?? 0;
+        NowRating = t is null ? 0 : RatingOf(t);
         NowTitle = t?.Title ?? "Nada en reproducción";
         NowArtist = t is null ? "" : string.Join(" - ", new[] { t.Artist, t.Album }.Where(s => !string.IsNullOrEmpty(s)));
         NowFormat = t is null ? "" : string.Join("  ", new[] { $"{t.SampleRate / 1000.0:0.#} KHZ", t.BitrateKbps is { } k ? $"{k} KBPS" : null, t.Codec.ToUpperInvariant() }.Where(x => x is not null));

@@ -18,6 +18,7 @@ public partial class MainWindow : Window
         QueueList.DoubleTapped += (_, _) => { if (QueueList.SelectedIndex >= 0) Vm.PlayQueueAt(QueueList.SelectedIndex); };
         AddFolderButton.Click += OnAddFolder;
         BuildMenus();
+        BuildSleepMenu();
         BookmarkList.DoubleTapped += (_, _) => { if (BookmarkList.SelectedItem is BookmarkItem b) Vm.SeekToBookmark(b); };
         DataContextChanged += (_, _) =>
         {
@@ -105,6 +106,18 @@ public partial class MainWindow : Window
         g.Items.Add(del);
         g.Opening += (_, e) => { if (!Vm.ShowPlaylistTools) e.Cancel = true; };
         GroupList.ContextMenu = g;
+    }
+
+    // Temporizador de sueño: menú propio (el chip abre la lista de plazos).
+    private void BuildSleepMenu()
+    {
+        var f = new MenuFlyout();
+        void Add(string text, int min) { var mi = new MenuItem { Header = text }; mi.Click += (_, _) => Vm.SetSleep(min); f.Items.Add(mi); }
+        foreach (var m in new[] { 5, 10, 15, 30, 45, 60, 90 }) Add($"{m} minutos", m);
+        Add("Al terminar esta pista", 0);
+        f.Items.Add(new Separator());
+        Add("Desactivar", -1);
+        SleepButton.Flyout = f;
     }
 
     private ProjectMHost? _host;

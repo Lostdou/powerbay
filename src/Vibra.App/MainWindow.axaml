@@ -35,8 +35,14 @@
                   <Image Source="{Binding Cover}" Stretch="UniformToFill" />
                 </Grid>
               </Border>
-              <Button Classes="over" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12" Content="&#xE734;" Command="{Binding AddBookmarkCommand}" ToolTip.Tip="Marcar esta posición" AutomationProperties.Name="Marcar esta posición" />
-              <Button Classes="over" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12" Content="&#xE8FD;" Command="{Binding ToggleQueueCommand}" ToolTip.Tip="Cola" AutomationProperties.Name="Cola" />
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12">
+                <Button Classes="over" Classes.on="{Binding Liked}" Content="{Binding LikeGlyph}" Command="{Binding LikeCommand}" ToolTip.Tip="Me gusta" AutomationProperties.Name="Me gusta" />
+                <Button Classes="over" Classes.on="{Binding Disliked}" Content="{Binding DislikeGlyph}" Command="{Binding DislikeCommand}" ToolTip.Tip="No me gusta" AutomationProperties.Name="No me gusta" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12">
+                <Button Classes="over" Content="&#xE734;" Command="{Binding AddBookmarkCommand}" ToolTip.Tip="Marcar esta posición" AutomationProperties.Name="Marcar esta posición" />
+                <Button Classes="over" Content="&#xE8FD;" Command="{Binding ToggleQueueCommand}" ToolTip.Tip="Cola" AutomationProperties.Name="Cola" />
+              </StackPanel>
             </Grid>
           </Viewbox>
 
@@ -51,11 +57,17 @@
           </StackPanel>
 
           <!-- visualizador / letras a la izquierda; repetir y aleatorio a la derecha -->
-          <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="0,16,0,0" ColumnSpacing="10">
+          <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="0,16,0,0" ColumnSpacing="8">
             <Button Grid.Column="0" Classes="chip" Content="&#xE9D9;" Command="{Binding OpenVisualizerCommand}" ToolTip.Tip="Visualizador" AutomationProperties.Name="Visualizador" />
             <Button Grid.Column="1" Classes="chip" Content="&#xE8F2;" Command="{Binding OpenLyricsCommand}" ToolTip.Tip="Letras y marcadores" AutomationProperties.Name="Letras y marcadores" />
-            <Button Grid.Column="3" Classes="chip" Classes.on="{Binding RepeatOn}" Content="{Binding RepeatGlyph}" Command="{Binding CycleRepeatCommand}" ToolTip.Tip="Repetir" AutomationProperties.Name="Repetir" />
-            <Button Grid.Column="4" Classes="chip" Classes.on="{Binding Shuffle}" Content="&#xE8B1;" Command="{Binding ToggleShuffleCommand}" ToolTip.Tip="Aleatorio" AutomationProperties.Name="Aleatorio" />
+            <Button Grid.Column="2" Name="SleepButton" Classes="chip" Classes.on="{Binding SleepActive}" ToolTip.Tip="Temporizador de sueño" AutomationProperties.Name="Temporizador de sueño">
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="12,0">
+                <TextBlock Text="&#xE916;" FontFamily="{StaticResource Glyphs}" FontSize="22" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding SleepText}" FontFamily="Inter" FontSize="15" FontWeight="Bold" FontFeatures="+tnum" VerticalAlignment="Center" IsVisible="{Binding SleepText.Length}" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="4" Classes="chip" Classes.on="{Binding RepeatOn}" Content="{Binding RepeatGlyph}" Command="{Binding CycleRepeatCommand}" ToolTip.Tip="Repetir" AutomationProperties.Name="Repetir" />
+            <Button Grid.Column="5" Classes="chip" Classes.on="{Binding Shuffle}" Content="&#xE8B1;" Command="{Binding ToggleShuffleCommand}" ToolTip.Tip="Aleatorio" AutomationProperties.Name="Aleatorio" />
           </Grid>
 
           <!-- forma de onda (también es la barra de búsqueda) con el transporte encima -->
