@@ -13,11 +13,34 @@ public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders,
 
 public sealed record NavItem(Section Section, string Name);
 
-public sealed record TrackItem(TrackRow Row, int Number)
+/// <summary>Entrada de la pantalla Biblioteca: sección, icono (Segoe MDL2) y color del círculo.</summary>
+public sealed record Category(NavItem Nav, string Glyph, string Color)
 {
+    public string Name => Nav.Name;
+    public Avalonia.Media.IBrush Brush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(Color));
+}
+
+public sealed class TrackItem(TrackRow row, int number) : ObservableObject
+{
+    private Bitmap? _thumb;
+    private bool _requested;
+    public TrackRow Row { get; } = row;
+    public int Number { get; } = number;
     public string Title => Row.Title;
     public string Artist => Row.Artist ?? "";
     public string Album => Row.Album ?? "";
+    public string Subtitle => string.Join(" - ", new[] { Row.Artist, Row.Album }.Where(s => !string.IsNullOrEmpty(s)));
+    public string Meta => $"{Duration} | {Row.Codec.ToLowerInvariant()}";
+    /// <summary>Se pide al dibujar la fila y llega después: las listas virtualizadas solo cargan lo visible.</summary>
+    public Bitmap? Thumb
+    {
+        get
+        {
+            if (!_requested) { _requested = true; _ = LoadThumb(); }
+            return _thumb;
+        }
+    }
+    private async Task LoadThumb() { _thumb = await CoverCache.GetAsync(Row); OnPropertyChanged(nameof(Thumb)); }
     public string Duration => Fmt(TimeSpan.FromMilliseconds(Row.PlayDurationMs));
     public static string Fmt(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t.Minutes:00}:{t.Seconds:00}" : $"{t.Minutes}:{t.Seconds:00}";
 }
@@ -46,6 +69,20 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         new(Section.Songs, "Canciones"), new(Section.Albums, "Álbumes"), new(Section.Artists, "Artistas"),
         new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"), new(Section.Playlists, "Listas"), new(Section.Lyrics, "Letras y marcadores"), new(Section.Sound, "Sonido"), new(Section.Visualizer, "Visualizador"), new(Section.Appearance, "Apariencia"),
     ];
+    private NavItem N(Section s) => Nav.First(n => n.Section == s);
+    private IReadOnlyList<Category>? _cats;
+    /// <summary>Pantalla "Biblioteca": una fila por categoría, con su círculo de color.</summary>
+    public IReadOnlyList<Category> Categories => _cats ??=
+    [
+        new(N(Section.Songs), "", "#6E7FD8"), new(N(Section.Folders), "", "#D8A24E"), new(N(Section.Albums), "", "#58B3A0"),
+        new(N(Section.Artists), "", "#D86E8A"), new(N(Section.Genres), "", "#9A7FD8"), new(N(Section.Years), "", "#6EB5D8"),
+        new(N(Section.Composers), "", "#B5C95A"), new(N(Section.Playlists), "", "#D8805A"),
+    ];
+    /// <summary>Entradas de la pestaña "Menú" (todo lo que no es biblioteca ni sonido).</summary>
+    public IReadOnlyList<Category> MenuItems => field ??=
+    [
+        new(N(Section.Lyrics), "", "#6E7FD8"), new(N(Section.Visualizer), "", "#58B3A0"), new(N(Section.Appearance), "", "#D8A24E"),
+    ];
     public ObservableCollection<TrackItem> Tracks { get; } = [];
     public ObservableCollection<GroupRow> Groups { get; } = [];
     public ObservableCollection<TrackItem> Queue { get; } = [];
@@ -61,11 +98,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isEmpty;
     [ObservableProperty] private bool _showSound;
     [ObservableProperty] private bool _showAppearance;
+    [ObservableProperty] private bool _showHome;
+    [ObservableProperty] private bool _showMenu;
+    [ObservableProperty] private string _headerGlyph = "";
+    [ObservableProperty] private string _headerColor = "#6E7FD8";
+    /// <summary>Pestaña inferior activa: 0 biblioteca, 1 sonido, 2 búsqueda, 3 menú.</summary>
+    [ObservableProperty] private int _tab;
+    public bool IsTabLibrary => Tab == 0;
+    public bool IsTabSound => Tab == 1;
+    public bool IsTabSearch => Tab == 2;
+    public bool IsTabMenu => Tab == 3;
+    partial void OnTabChanged(int value) { OnPropertyChanged(nameof(IsTabLibrary)); OnPropertyChanged(nameof(IsTabSound)); OnPropertyChanged(nameof(IsTabSearch)); OnPropertyChanged(nameof(IsTabMenu)); }
     [ObservableProperty] private bool _showVisualizer;
     [ObservableProperty] private bool _showLyrics;
     [ObservableProperty] private bool _showPlaylistTools;
     [ObservableProperty] private string _newPlaylistName = "";
-    public bool ShowLibrary => !ShowSound && !ShowVisualizer && !ShowLyrics && !ShowAppearance;
+    public bool ShowLibrary => !ShowSound && !ShowVisualizer && !ShowLyrics && !ShowAppearance && !ShowHome && !ShowMenu;
+    partial void OnShowHomeChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
+    partial void OnShowMenuChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowAppearanceChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowSoundChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowLyricsChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
@@ -77,6 +127,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     [ObservableProperty] private string _nowTitle = "Nada en reproducción";
     [ObservableProperty] private string _nowArtist = "";
+    [ObservableProperty] private string _nowFormat = "";
     [ObservableProperty] private Bitmap? _cover;
     public byte[]? CoverBytes { get; private set; }
     [ObservableProperty] private double _positionMs;
@@ -102,7 +153,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public MainViewModel()
     {
         var dir = Environment.GetEnvironmentVariable("VIBRA_DATA")
-                  ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Vibra");
+                  ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PowerBay");
+        // Renombrado Vibra -> PowerBay: conserva la biblioteca de quien ya la tenía.
+        var old = Path.Combine(Path.GetDirectoryName(dir) ?? "", "Vibra");
+        if (Environment.GetEnvironmentVariable("VIBRA_DATA") is null && !Directory.Exists(dir) && Directory.Exists(old)) Directory.Move(old, dir);
         Directory.CreateDirectory(dir);
         DataDir = dir;
         var db = LibraryDb.Open(Path.Combine(dir, "library.db"));
@@ -168,6 +222,48 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     // ---- navegación ----
+    /// <summary>Abre una sección aunque ya sea la seleccionada (el cambio de SelectedNav no se dispara en ese caso).</summary>
+    [RelayCommand]
+    private void OpenSection(Category c)
+    {
+        if (SelectedNav == c.Nav) LoadSection(c.Nav.Section); else SelectedNav = c.Nav;
+    }
+
+    [RelayCommand] private void OpenSound() { var n = N(Section.Sound); if (SelectedNav == n) LoadSection(n.Section); else SelectedNav = n; }
+
+    public string[] Alphabet { get; } = ["#", ..Enumerable.Range('A', 26).Select(c => ((char)c).ToString())];
+
+    [RelayCommand] private void OpenVisualizer() { var n = N(Section.Visualizer); if (SelectedNav == n) LoadSection(n.Section); else SelectedNav = n; }
+    [RelayCommand] private void OpenLyrics() { var n = N(Section.Lyrics); if (SelectedNav == n) LoadSection(n.Section); else SelectedNav = n; }
+
+    [RelayCommand]
+    private void GoHome()
+    {
+        ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowMenu = false;
+        ShowHome = true; Tab = 0; Header = "Biblioteca"; CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#6E7FD8";
+    }
+
+    [RelayCommand]
+    private void GoMenu()
+    {
+        ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowHome = false;
+        ShowMenu = true; Tab = 3; Header = "Menú"; CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#9A7FD8";
+    }
+
+    /// <summary>La pestaña Buscar lleva a Canciones; la ventana pone el foco en el cuadro de búsqueda.</summary>
+    public event Action? FocusSearchRequested;
+    [RelayCommand]
+    private void GoSearch()
+    {
+        var n = N(Section.Songs);
+        if (SelectedNav == n) LoadSection(n.Section); else SelectedNav = n;
+        Tab = 2;
+        FocusSearchRequested?.Invoke();
+    }
+
+    /// <summary>Salta ±segundos (los botones pequeños del transporte).</summary>
+    [RelayCommand] private void SeekBy(string seconds) => SeekTo(Math.Clamp(PositionMs + double.Parse(seconds, System.Globalization.CultureInfo.InvariantCulture) * 1000, 0, DurationMs));
+
     partial void OnSelectedNavChanged(NavItem? value)
     {
         if (value is null) return;
@@ -177,6 +273,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void LoadSection(Section s)
     {
+        ShowHome = false; ShowMenu = false;
+        var cat = Categories.Concat(MenuItems).FirstOrDefault(c => c.Nav.Section == s);
+        HeaderGlyph = cat?.Glyph ?? (s == Section.Sound ? "" : ""); HeaderColor = cat?.Color ?? (s == Section.Sound ? "#3DDC3D" : "#6E7FD8");
+        Tab = s switch { Section.Sound => 1, Section.Lyrics or Section.Visualizer or Section.Appearance => 3, _ => 0 };
         ShowAppearance = s == Section.Appearance;
         ShowSound = s == Section.Sound;
         ShowVisualizer = s == Section.Visualizer;
@@ -294,6 +394,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     // ---- reproducción ----
+    [RelayCommand]
+    private void PlayAll()
+    {
+        if (_pc is null || Tracks.Count == 0) return;
+        Shuffle = false;
+        _pc.Play(Tracks.Select(x => x.Row).ToList(), 0, false); RefreshQueue();
+    }
+
+    [RelayCommand]
+    private void ShuffleAll()
+    {
+        if (_pc is null || Tracks.Count == 0) return;
+        Shuffle = true;
+        _pc.Play(Tracks.Select(x => x.Row).ToList(), Random.Shared.Next(Tracks.Count), true); RefreshQueue();
+    }
+
     public void AutoPlayFirst() { if (Tracks.Count > 0) PlayTrack(Tracks[0]); }
 
     public void PlayTrack(TrackItem t)
@@ -357,7 +473,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async void OnTrackChanged(TrackRow? t)
     {
         NowTitle = t?.Title ?? "Nada en reproducción";
-        NowArtist = t is null ? "" : string.Join(" — ", new[] { t.Artist, t.Album }.Where(s => !string.IsNullOrEmpty(s)));
+        NowArtist = t is null ? "" : string.Join(" - ", new[] { t.Artist, t.Album }.Where(s => !string.IsNullOrEmpty(s)));
+        NowFormat = t is null ? "" : string.Join("  ", new[] { $"{t.SampleRate / 1000.0:0.#} KHZ", t.BitrateKbps is { } k ? $"{k} KBPS" : null, t.Codec.ToUpperInvariant() }.Where(x => x is not null));
         IsPlaying = _pc?.IsPlaying ?? false;
         Lyrics.SetTrack(t);
         var wgen = _coverGen + 1;   // misma generación que usará la carátula

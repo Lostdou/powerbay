@@ -1,0 +1,27 @@
+using System.Collections.Concurrent;
+using Avalonia.Media.Imaging;
+using Vibra.Library;
+
+namespace Vibra.App;
+
+/// <summary>Miniaturas de portada por álbum (o por carpeta si no hay álbum), cargadas en segundo plano y guardadas en memoria.</summary>
+public static class CoverCache
+{
+    private const int Max = 600;
+    private static readonly ConcurrentDictionary<string, Task<Bitmap?>> Cache = new();
+
+    public static Task<Bitmap?> GetAsync(TrackRow t)
+    {
+        var key = t.AlbumId is { } a ? "a" + a : "d" + Path.GetDirectoryName(t.Path);
+        if (Cache.Count > Max) Cache.Clear();
+        return Cache.GetOrAdd(key, _ => Task.Run(() =>
+        {
+            try
+            {
+                var bytes = CoverArt.Load(t.Path);
+                return bytes is null ? null : Bitmap.DecodeToWidth(new MemoryStream(bytes), 128);
+            }
+            catch { return null; }
+        }));
+    }
+}

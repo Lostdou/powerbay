@@ -19,7 +19,7 @@ public sealed partial class AppearanceViewModel : ObservableObject
     {
         _s = s;
         _theme = s.Get("theme") is { } t && ThemeService.ThemeNames.Contains(t) ? t : "Oscuro";
-        _accent = s.Get("accent") is { } a && ThemeService.AccentNames.Contains(a) ? a : "Violeta";
+        _accent = s.Get("accent") is { } a && ThemeService.AccentNames.Contains(a) ? a : "Blanco";
         _trayIcon = s.GetBool("tray", true);
         _closeToTray = s.GetBool("closeToTray", false);
         ThemeService.Apply(_theme, _accent);

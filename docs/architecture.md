@@ -170,3 +170,12 @@ Criterios de aceptación (gapless sin hueco, scan 10 000 < 60 s, seek ±10 ms, E
 - Temas Oscuro/AMOLED/Claro + acentos: `ThemeService` reemplaza los pinceles `Vibra*` de los recursos de la app; XAML los usa con `DynamicResource`, los controles dibujados a mano se repintan con `ThemeService.Changed`. Ajustes persistidos (`theme`, `accent`, `tray`, `closeToTray`).
 - Bandeja: `TrayService` (mostrar, reproducir/pausa, anterior, siguiente, salir); opción de cerrar la ventana a la bandeja. Icono propio generado (`Assets/icon.png`).
 - Sin verificar: menú de la bandeja con clics reales, editor de etiquetas en la UI, acciones del menú contextual de la cola, escucha por DAC hi-res.
+
+## UI PowerBay (rediseño estilo reproductor móvil, escritorio)
+
+- Nombre de producto: **PowerBay** (ensamblado `PowerBay.exe`; los espacios de nombres internos siguen siendo `Vibra.*`). Datos en `%LOCALAPPDATA%\PowerBay` (migra la carpeta `Vibra` si existe).
+- Disposición de dos paneles: reproductor fijo a la izquierda (portada con fondo difuminado, chips de título/artista, forma de onda como barra de búsqueda con el transporte encima, calidad real del archivo, volumen) y contenido a la derecha con barra flotante de pestañas Biblioteca · Ecualizador · Buscar · Menú. Cola como panel opcional.
+- Lenguaje visual propio inspirado en la referencia: negro/gris, píldoras con contorno, círculos de color por categoría, faders verdes con brillo y perillas. Iconos: glifos Segoe y trazados propios; ningún recurso gráfico ni de marca de la app original.
+- Controles propios: `WaveformControl` (barras + seek por clic/arrastre/teclado), `EqFader`, `Knob`. Teclado: flechas en faders/perillas/barra, doble clic restablece. Miniaturas de portada por álbum con caché (`CoverCache`).
+- Accesibilidad aplicada de las guías web: nombre accesible en botones de icono, foco visible por teclado en controles propios, placeholders con «…», números tabulares en tiempos.
+- Sin hacer: temporizador de sueño, me gusta/no me gusta, "Más reproducidas/Mejor valoradas/Marcadores" como categorías, versión móvil.

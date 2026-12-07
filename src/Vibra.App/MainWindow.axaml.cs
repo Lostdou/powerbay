@@ -31,8 +31,31 @@ public partial class MainWindow : Window
             vm.Visual.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(VisualizerViewModel.UseProjectM)) SyncViz(); };
         };
         // El seek se aplica al soltar, no mientras se arrastra (el valor sigue a la posición real si no).
-        SeekSlider.AddHandler(PointerPressedEvent, (_, _) => Vm.Seeking = true, RoutingStrategies.Tunnel, handledEventsToo: true);
-        SeekSlider.AddHandler(PointerReleasedEvent, (_, _) => { Vm.SeekTo(SeekSlider.Value); Vm.Seeking = false; }, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+        Wave.Scrub += f => { Vm.Seeking = true; Vm.PositionMs = f * Vm.DurationMs; Vm.PositionText = TrackItem.Fmt(TimeSpan.FromMilliseconds(Vm.PositionMs)); };
+        Wave.Commit += f => { Vm.SeekTo(f * Vm.DurationMs); Vm.Seeking = false; };
+        Wave.Nudge += sec => Vm.SeekByCommand.Execute(sec.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        AddFolderButton2.Click += OnAddFolder;
+        HomeList.Tapped += (_, e) => { if ((e.Source as Control)?.DataContext is Category c) Vm.OpenSectionCommand.Execute(c); };
+        MenuList.Tapped += (_, e) => { if ((e.Source as Control)?.DataContext is Category c) Vm.OpenSectionCommand.Execute(c); };
+        AlphaBar.AddHandler(PointerPressedEvent, OnAlpha, RoutingStrategies.Bubble, handledEventsToo: true);
+        AlphaBar.AddHandler(PointerMovedEvent, (s, e) => { if (e.GetCurrentPoint(AlphaBar).Properties.IsLeftButtonPressed) OnAlpha(s, e); }, RoutingStrategies.Bubble, handledEventsToo: true);
+        DataContextChanged += (_, _) => { if (DataContext is MainViewModel m) m.FocusSearchRequested += () => { SearchBox.Focus(); SearchBox.SelectAll(); }; };
+    }
+
+    // Índice A–Z: salta a la primera fila cuyo nombre empieza por la letra (o a un dígito/símbolo para "#").
+    private void OnAlpha(object? sender, PointerEventArgs e)
+    {
+        var h = AlphaBar.Bounds.Height;
+        if (h <= 0 || !e.GetCurrentPoint(AlphaBar).Properties.IsLeftButtonPressed) return;
+        var idx = Math.Clamp((int)(e.GetPosition(AlphaBar).Y / h * Vm.Alphabet.Length), 0, Vm.Alphabet.Length - 1);
+        var ch = Vm.Alphabet[idx][0];
+        bool Match(string? n)
+        {
+            var c = n is { Length: > 0 } ? char.ToUpperInvariant(n.TrimStart()[0]) : '#';
+            return ch == '#' ? !char.IsLetter(c) : c == ch;
+        }
+        if (Vm.ShowGroups) { var i = Vm.Groups.ToList().FindIndex(g => Match(g.Name)); if (i >= 0) GroupList.ScrollIntoView(Vm.Groups[i]); }
+        else { var i = Vm.Tracks.ToList().FindIndex(t => Match(t.Title)); if (i >= 0) TrackList.ScrollIntoView(Vm.Tracks[i]); }
     }
 
     // Menús contextuales: los de "Agregar a lista" se rearman al abrirse para reflejar las listas existentes.

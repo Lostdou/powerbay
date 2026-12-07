@@ -18,8 +18,8 @@ public sealed class TrayService
         NativeMenuItem Item(string text, Action a) { var i = new NativeMenuItem(text); i.Click += (_, _) => a(); return i; }
         _icon = new TrayIcon
         {
-            Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://Vibra.App/Assets/icon.png"))),
-            ToolTipText = "Vibra",
+            Icon = new WindowIcon(AssetLoader.Open(new Uri("avares://PowerBay/Assets/icon.png"))),
+            ToolTipText = "PowerBay",
             IsVisible = vm.Appearance.TrayIcon,
             Menu = new NativeMenu
             {

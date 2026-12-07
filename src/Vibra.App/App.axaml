@@ -3,44 +3,176 @@
              x:Class="Vibra.App.App"
              RequestedThemeVariant="Dark">
   <Application.Resources>
-    <SolidColorBrush x:Key="VibraBg" Color="#0F1115" />
-    <SolidColorBrush x:Key="VibraPanel" Color="#14171D" />
-    <SolidColorBrush x:Key="VibraBar" Color="#171B22" />
-    <SolidColorBrush x:Key="VibraBorder" Color="#232833" />
-    <SolidColorBrush x:Key="VibraRaised" Color="#1D222B" />
-    <SolidColorBrush x:Key="VibraRaised2" Color="#2A303C" />
-    <SolidColorBrush x:Key="VibraAccent" Color="#7C5CFF" />
-    <SolidColorBrush x:Key="VibraAccentHover" Color="#957AFF" />
-    <SolidColorBrush x:Key="VibraAccentText" Color="#B7A6FF" />
-    <SolidColorBrush x:Key="VibraText2" Color="#9AA3B2" />
-    <SolidColorBrush x:Key="VibraText3" Color="#6B7280" />
-    <SolidColorBrush x:Key="VibraMuted" Color="#8B93A1" />
+    <!-- Paleta por defecto (ThemeService la reemplaza al arrancar según el tema guardado). -->
+    <SolidColorBrush x:Key="VibraBg" Color="#0B0B0B" />
+    <SolidColorBrush x:Key="VibraPanel" Color="#181818" />
+    <SolidColorBrush x:Key="VibraBar" Color="#1C1C1C" />
+    <SolidColorBrush x:Key="VibraBorder" Color="#3A3A3A" />
+    <SolidColorBrush x:Key="VibraRaised" Color="#242424" />
+    <SolidColorBrush x:Key="VibraRaised2" Color="#323232" />
+    <SolidColorBrush x:Key="VibraAccent" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="VibraAccentHover" Color="#E6E6E6" />
+    <SolidColorBrush x:Key="VibraAccentText" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="VibraText2" Color="#A8A8A8" />
+    <SolidColorBrush x:Key="VibraText3" Color="#707070" />
+    <SolidColorBrush x:Key="VibraMuted" Color="#9A9A9A" />
+    <FontFamily x:Key="Glyphs">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
   </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+
+    <!-- Botón de icono plano (glifos Segoe) -->
     <Style Selector="Button.icon">
-      <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+      <Setter Property="FontFamily" Value="{StaticResource Glyphs}" />
       <Setter Property="FontSize" Value="18" />
       <Setter Property="Width" Value="44" />
       <Setter Property="Height" Value="44" />
       <Setter Property="Padding" Value="0" />
       <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="22" />
       <Setter Property="HorizontalContentAlignment" Value="Center" />
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.icon.accent">
-      <Setter Property="Background" Value="{DynamicResource VibraAccent}" />
-      <Setter Property="CornerRadius" Value="22" />
+    <Style Selector="Button.icon.on"><Setter Property="Foreground" Value="{DynamicResource VibraAccentText}" /></Style>
+
+    <!-- Píldora con contorno (barras de herramientas de las listas) -->
+    <Style Selector="Button.pill">
+      <Setter Property="FontFamily" Value="{StaticResource Glyphs}" />
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="MinWidth" Value="56" />
+      <Setter Property="Height" Value="46" />
+      <Setter Property="Padding" Value="18,0" />
+      <Setter Property="CornerRadius" Value="23" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="BorderBrush" Value="{DynamicResource VibraBorder}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.pill /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="CornerRadius" Value="23" /></Style>
+    <Style Selector="Button.pill:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource VibraRaised}" /></Style>
+    <Style Selector="Button.pill.text"><Setter Property="FontFamily" Value="Inter" /></Style>
+
+    <!-- Píldora rellena translúcida (sobre la portada difuminada) -->
+    <Style Selector="Button.chip">
+      <Setter Property="FontFamily" Value="{StaticResource Glyphs}" />
+      <Setter Property="FontSize" Value="22" />
+      <Setter Property="Height" Value="50" />
+      <Setter Property="MinWidth" Value="78" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="25" />
+      <Setter Property="Foreground" Value="#B8FFFFFF" />
+      <Setter Property="Background" Value="#38808080" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.chip /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="CornerRadius" Value="25" /><Setter Property="Background" Value="#38808080" /></Style>
+    <Style Selector="Button.chip:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#55909090" /></Style>
+    <Style Selector="Button.chip.on /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#66FFFFFF" /></Style>
+    <Style Selector="Button.chip.on"><Setter Property="Foreground" Value="White" /></Style>
+
+    <!-- Círculo sobre la portada -->
+    <Style Selector="Button.over">
+      <Setter Property="FontFamily" Value="{StaticResource Glyphs}" />
+      <Setter Property="FontSize" Value="20" />
+      <Setter Property="Width" Value="52" />
+      <Setter Property="Height" Value="52" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="CornerRadius" Value="26" />
       <Setter Property="Foreground" Value="White" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.icon.accent /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource VibraAccent}" />
+    <Style Selector="Button.over /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="CornerRadius" Value="26" /><Setter Property="Background" Value="#99000000" /></Style>
+    <Style Selector="Button.over:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#B0404040" /></Style>
+
+    <!-- Botones de transporte: círculos negros -->
+    <Style Selector="Button.transport">
+      <Setter Property="FontFamily" Value="{StaticResource Glyphs}" />
+      <Setter Property="Foreground" Value="White" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.icon.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource VibraAccentHover}" />
+    <Style Selector="Button.transport /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#F2000000" /></Style>
+    <Style Selector="Button.transport:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#FF222222" /></Style>
+    <Style Selector="Button.transport.small"><Setter Property="Opacity" Value="0.55" /></Style>
+    <Style Selector="Button.transport.small:pointerover"><Setter Property="Opacity" Value="1" /></Style>
+
+    <!-- Pestañas de la barra flotante -->
+    <Style Selector="Button.tab">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#8A8A8A" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
-    <Style Selector="Button.icon.on">
-      <Setter Property="Foreground" Value="{DynamicResource VibraAccentText}" />
+    <Style Selector="Button.tab /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="CornerRadius" Value="30" /></Style>
+    <Style Selector="Button.tab:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#22FFFFFF" /></Style>
+    <Style Selector="Button.tab.on"><Setter Property="Foreground" Value="White" /></Style>
+
+    <!-- Interruptores en píldora (Equ / Tone / Limit) -->
+    <Style Selector="ToggleButton.pillchk">
+      <Setter Property="FontWeight" Value="Bold" />
+      <Setter Property="FontSize" Value="17" />
+      <Setter Property="MinWidth" Value="92" />
+      <Setter Property="Height" Value="46" />
+      <Setter Property="CornerRadius" Value="23" />
+      <Setter Property="Foreground" Value="{DynamicResource VibraText2}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource VibraBorder}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
+    <Style Selector="ToggleButton.pillchk /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="CornerRadius" Value="23" /></Style>
+    <Style Selector="ToggleButton.pillchk:checked"><Setter Property="Foreground" Value="White" /></Style>
+    <Style Selector="ToggleButton.pillchk:checked /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource VibraRaised2}" /><Setter Property="BorderBrush" Value="{DynamicResource VibraRaised2}" /></Style>
+    <Style Selector="ToggleButton.pillchk:checked:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource VibraBorder}" /></Style>
+
+    <Style Selector="ComboBox">
+      <Setter Property="CornerRadius" Value="23" />
+      <Setter Property="MinHeight" Value="46" />
+      <Setter Property="Padding" Value="18,0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="BorderBrush" Value="{DynamicResource VibraBorder}" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <!-- Cuadro de búsqueda en píldora -->
+    <Style Selector="TextBox.pillbox">
+      <Setter Property="Height" Value="46" />
+      <Setter Property="CornerRadius" Value="23" />
+      <Setter Property="Padding" Value="20,0" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="BorderThickness" Value="1.5" />
+      <Setter Property="BorderBrush" Value="{DynamicResource VibraBorder}" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+
+    <!-- Filas de lista: sin caja, solo un fondo suave al seleccionar -->
+    <Style Selector="ListBoxItem">
+      <Setter Property="Padding" Value="6,4" />
+      <Setter Property="CornerRadius" Value="18" />
+    </Style>
+    <Style Selector="ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource VibraRaised}" /></Style>
+    <Style Selector="ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource VibraPanel}" /></Style>
+    <Style Selector="ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{DynamicResource VibraRaised}" /></Style>
+
+    <!-- Letras: la línea activa en blanco, el resto atenuado, sin caja de selección -->
+    <Style Selector="ListBox.lyrics ListBoxItem"><Setter Property="Foreground" Value="{DynamicResource VibraText3}" /><Setter Property="HorizontalContentAlignment" Value="Center" /></Style>
+    <Style Selector="ListBox.lyrics ListBoxItem:selected"><Setter Property="Foreground" Value="White" /></Style>
+    <Style Selector="ListBox.lyrics ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /><Setter Property="Foreground" Value="White" /></Style>
+    <Style Selector="ListBox.lyrics ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="Transparent" /></Style>
+
+    <!-- Texto -->
+    <Style Selector="TextBlock.title"><Setter Property="FontSize" Value="40" /><Setter Property="FontWeight" Value="Bold" /></Style>
+    <Style Selector="TextBlock.row1"><Setter Property="FontSize" Value="17" /><Setter Property="FontWeight" Value="Bold" /></Style>
+    <Style Selector="TextBlock.row2"><Setter Property="FontSize" Value="14" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource VibraText2}" /></Style>
+    <Style Selector="TextBlock.row3"><Setter Property="FontSize" Value="13" /><Setter Property="FontWeight" Value="SemiBold" /><Setter Property="Foreground" Value="{DynamicResource VibraText3}" /></Style>
   </Application.Styles>
 </Application>

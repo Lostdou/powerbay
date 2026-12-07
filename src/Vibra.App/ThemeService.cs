@@ -11,14 +11,14 @@ public static class ThemeService
 
     private static readonly Dictionary<string, Palette> Themes = new()
     {
-        ["Oscuro"] = new(false, "#0F1115", "#14171D", "#171B22", "#232833", "#1D222B", "#2A303C", "#9AA3B2", "#6B7280", "#8B93A1"),
-        ["AMOLED"] = new(false, "#000000", "#0A0A0A", "#0D0D0D", "#1A1A1A", "#141414", "#232323", "#9AA3B2", "#6B7280", "#8B93A1"),
+        ["Oscuro"] = new(false, "#0B0B0B", "#181818", "#1C1C1C", "#3A3A3A", "#242424", "#323232", "#A8A8A8", "#707070", "#9A9A9A"),
+        ["AMOLED"] = new(false, "#000000", "#0C0C0C", "#111111", "#2E2E2E", "#181818", "#262626", "#A8A8A8", "#707070", "#9A9A9A"),
         ["Claro"] = new(true, "#F5F6F8", "#FFFFFF", "#EDEFF3", "#D9DDE5", "#E7EAF0", "#D3D8E2", "#4B5563", "#6B7280", "#5B6472"),
     };
 
     private static readonly Dictionary<string, string> Accents = new()
     {
-        ["Violeta"] = "#7C5CFF", ["Océano"] = "#2D8CFF", ["Esmeralda"] = "#17A673", ["Ámbar"] = "#E08A00",
+        ["Blanco"] = "#FFFFFF", ["Violeta"] = "#7C5CFF", ["Océano"] = "#2D8CFF", ["Esmeralda"] = "#17A673", ["Ámbar"] = "#E08A00",
     };
 
     public static IReadOnlyList<string> ThemeNames { get; } = [.. Themes.Keys];
@@ -34,7 +34,8 @@ public static class ThemeService
     {
         if (Application.Current is not { } app) return;
         var p = Themes.GetValueOrDefault(theme) ?? Themes["Oscuro"];
-        var a = Color.Parse(Accents.GetValueOrDefault(accent) ?? Accents["Violeta"]);
+        var a = Color.Parse(Accents.GetValueOrDefault(accent) ?? Accents["Blanco"]);
+        if (p.Light && a.R + a.G + a.B > 700) a = Color.Parse("#222222");   // el blanco no se ve sobre el tema claro
         Accent = a; IsLight = p.Light;
         app.RequestedThemeVariant = p.Light ? ThemeVariant.Light : ThemeVariant.Dark;
         void Set(string key, Color c) => app.Resources[key] = new SolidColorBrush(c);

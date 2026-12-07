@@ -8,16 +8,40 @@
 
       <!-- Ecualizador -->
       <StackPanel Spacing="10">
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="Ecualizador" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <ToggleSwitch Grid.Column="1" IsChecked="{Binding EqEnabled}" OnContent="Activado" OffContent="Desactivado" />
-        </Grid>
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <ToggleButton Classes="pillchk" Content="Equ" IsChecked="{Binding EqEnabled}" ToolTip.Tip="Ecualizador" />
+          <ToggleButton Classes="pillchk" Content="Tone" IsChecked="{Binding ToneEnabled}" ToolTip.Tip="Graves y agudos" />
+          <ToggleButton Classes="pillchk" Content="Limit" IsChecked="{Binding LimiterEnabled}" ToolTip.Tip="Limitador" />
+        </StackPanel>
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
           <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch">
             <ComboBox.ItemTemplate><DataTemplate x:DataType="local:PresetItem"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
-          <Button Grid.Column="1" Content="Importar AutoEq…" Name="ImportButton" />
-          <Button Grid.Column="2" Content="Eliminar" Command="{Binding DeletePresetCommand}" IsEnabled="{Binding CanDelete}" />
+          <Button Grid.Column="1" Classes="pill text" Height="46" Content="Importar AutoEq…" Name="ImportButton" />
+          <Button Grid.Column="2" Classes="pill text" Height="46" Content="Eliminar" Command="{Binding DeletePresetCommand}" IsEnabled="{Binding CanDelete}" />
+        </Grid>
+
+        <!-- 10 bandas (preset gráfico) -->
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" IsVisible="{Binding IsGraphic}">
+          <Border Grid.Column="0" Background="{DynamicResource VibraPanel}" CornerRadius="30" Padding="4,8,4,10" Width="82">
+            <StackPanel>
+              <local:EqFader Minimum="-20" Maximum="10" Value="{Binding Preamp}" Height="290" />
+              <TextBlock Text="Preamp" FontSize="13" FontWeight="Bold" HorizontalAlignment="Center" />
+              <TextBlock Text="{Binding Preamp, StringFormat={}{0:0.0}}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
+            </StackPanel>
+          </Border>
+          <ItemsControl Grid.Column="1" ItemsSource="{Binding Graphic}">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:BandVm">
+                <StackPanel Margin="0,8,0,10">
+                  <local:EqFader Minimum="-12" Maximum="12" Value="{Binding Gain}" Height="290" />
+                  <TextBlock Text="{Binding Label}" FontSize="13" FontWeight="Bold" HorizontalAlignment="Center" />
+                  <TextBlock Text="{Binding Gain, StringFormat={}{0:0.0}}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
         </Grid>
 
         <Border Background="{DynamicResource VibraPanel}" CornerRadius="8" Padding="12">
@@ -37,27 +61,6 @@
         </Border>
         <TextBlock Text="20 Hz  ·  200 Hz  ·  2 kHz  ·  20 kHz (escala logarítmica)" FontSize="10" Foreground="{DynamicResource VibraText3}" Margin="46,-6,0,0" />
 
-        <!-- 10 bandas (preset gráfico) -->
-        <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsGraphic}">
-          <StackPanel Grid.Column="0" Width="54" Margin="0,0,8,0">
-            <Slider Orientation="Vertical" Minimum="-20" Maximum="10" Height="150" Value="{Binding Preamp}" HorizontalAlignment="Center" />
-            <TextBlock Text="Preamp" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
-            <TextBlock Text="{Binding Preamp, StringFormat={}{0:0.0} dB}" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText3}" />
-          </StackPanel>
-          <ItemsControl Grid.Column="1" ItemsSource="{Binding Graphic}">
-            <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="local:BandVm">
-                <StackPanel>
-                  <Slider Orientation="Vertical" Minimum="-12" Maximum="12" Height="150" Value="{Binding Gain}" HorizontalAlignment="Center" />
-                  <TextBlock Text="{Binding Label}" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
-                  <TextBlock Text="{Binding Gain, StringFormat={}{0:+0.0;-0.0;0} dB}" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText3}" />
-                </StackPanel>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
-        </Grid>
-
         <!-- preset paramétrico (AutoEq): solo lectura -->
         <StackPanel IsVisible="{Binding !IsGraphic}" Spacing="6">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
@@ -72,32 +75,32 @@
 
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <TextBox Text="{Binding PresetName}" PlaceholderText="Nombre para guardar el ajuste actual como preset" />
-          <Button Grid.Column="1" Content="Guardar preset" Command="{Binding SavePresetCommand}" />
+          <Button Grid.Column="1" Classes="pill text" Height="46" Content="Guardar preset" Command="{Binding SavePresetCommand}" />
         </Grid>
         <TextBlock Text="{Binding Message}" Foreground="{DynamicResource VibraText2}" FontSize="12" IsVisible="{Binding Message.Length}" />
       </StackPanel>
 
       <!-- Tono -->
       <StackPanel Spacing="8">
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="Tono" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <ToggleSwitch Grid.Column="1" IsChecked="{Binding ToneEnabled}" OnContent="Activado" OffContent="Desactivado" />
-        </Grid>
-        <Grid ColumnDefinitions="70,*,70" ColumnSpacing="10">
-          <TextBlock Text="Graves" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="-12" Maximum="12" Value="{Binding Bass}" />
-          <TextBlock Grid.Column="2" Text="{Binding Bass, StringFormat={}{0:+0.0;-0.0;0} dB}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
-        </Grid>
-        <Grid ColumnDefinitions="70,*,70" ColumnSpacing="10">
-          <TextBlock Text="Agudos" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="-12" Maximum="12" Value="{Binding Treble}" />
-          <TextBlock Grid.Column="2" Text="{Binding Treble, StringFormat={}{0:+0.0;-0.0;0} dB}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
+        <TextBlock Text="Tono" FontSize="18" FontWeight="Bold" />
+        <Grid ColumnDefinitions="*,*" MaxWidth="460" HorizontalAlignment="Left">
+          <StackPanel HorizontalAlignment="Center" Spacing="4">
+            <TextBlock Text="Graves" FontWeight="Bold" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding Bass, StringFormat={}{0:+0.0;-0.0;0} dB}" FontWeight="SemiBold" Foreground="{DynamicResource VibraText2}" HorizontalAlignment="Center" />
+            <local:Knob Width="124" Height="124" Value="{Binding Bass}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="4">
+            <TextBlock Text="Agudos" FontWeight="Bold" HorizontalAlignment="Center" />
+            <TextBlock Text="{Binding Treble, StringFormat={}{0:+0.0;-0.0;0} dB}" FontWeight="SemiBold" Foreground="{DynamicResource VibraText2}" HorizontalAlignment="Center" />
+            <local:Knob Width="124" Height="124" Value="{Binding Treble}" />
+          </StackPanel>
         </Grid>
       </StackPanel>
 
       <!-- Limitador -->
       <StackPanel Spacing="8">
         <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Text="Limitador" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
-          <ToggleSwitch Grid.Column="1" IsChecked="{Binding LimiterEnabled}" OnContent="Activado" OffContent="Desactivado" />
+          <TextBlock Text="Limitador" FontSize="18" FontWeight="Bold" VerticalAlignment="Center" />
         </Grid>
         <Grid ColumnDefinitions="70,*,70" ColumnSpacing="10">
           <TextBlock Text="Techo" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="-6" Maximum="0" Value="{Binding Ceiling}" />
@@ -108,7 +111,7 @@
 
       <!-- ReplayGain -->
       <StackPanel Spacing="8">
-        <TextBlock Text="ReplayGain" FontSize="18" FontWeight="SemiBold" />
+        <TextBlock Text="ReplayGain" FontSize="18" FontWeight="Bold" />
         <ComboBox ItemsSource="{Binding RgModes}" SelectedIndex="{Binding RgMode}" MinWidth="220" />
         <Grid ColumnDefinitions="150,*,70" ColumnSpacing="10">
           <TextBlock Text="Preamp (con etiqueta)" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="-12" Maximum="12" Value="{Binding RgPreamp}" />
@@ -123,7 +126,7 @@
 
       <!-- Crossfade -->
       <StackPanel Spacing="8">
-        <TextBlock Text="Crossfade" FontSize="18" FontWeight="SemiBold" />
+        <TextBlock Text="Crossfade" FontSize="18" FontWeight="Bold" />
         <Grid ColumnDefinitions="70,*,70" ColumnSpacing="10">
           <TextBlock Text="Duración" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="0" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding CrossfadeSec}" />
           <TextBlock Grid.Column="2" Text="{Binding CrossfadeSec, StringFormat={}{0:0} s}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
@@ -133,7 +136,7 @@
 
       <!-- Salida -->
       <StackPanel Spacing="8" IsVisible="{Binding HasOutput}">
-        <TextBlock Text="Salida" FontSize="18" FontWeight="SemiBold" />
+        <TextBlock Text="Salida" FontSize="18" FontWeight="Bold" />
         <ComboBox ItemsSource="{Binding Devices}" SelectedIndex="{Binding DeviceIndex}" HorizontalAlignment="Stretch" />
         <CheckBox Content="WASAPI exclusivo (bit-perfect; el dispositivo deja de estar disponible para otras apps)" IsChecked="{Binding Exclusive}" />
         <CheckBox Content="Seguir la tasa de muestreo del archivo (solo en exclusivo)" IsChecked="{Binding FollowRate}" IsEnabled="{Binding Exclusive}" />
