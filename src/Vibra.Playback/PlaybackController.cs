@@ -103,7 +103,7 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
         {
             try
             {
-                _curSerial = engine.Open(t.Path, Start(t), t.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null);
+                _curSerial = engine.Open(t.Path, Start(t), t.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null, Rg(t));
                 _counted = false; _endHandled = false;
                 TrackChanged?.Invoke(t);
                 PreloadNext();
@@ -124,9 +124,11 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
     {
         _nextSerial = 0;
         if (Queue.PeekNext() is not { } n) { engine.ClearNext(); return; }
-        try { _nextSerial = engine.SetNext(n.Path, Start(n), n.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null); }
+        try { _nextSerial = engine.SetNext(n.Path, Start(n), n.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null, Rg(n)); }
         catch (VibraException) { engine.ClearNext(); }   // Tick lo resuelve al terminar la actual
     }
+
+    private static ReplayGainTags? Rg(TrackRow t) => ReplayGainTags.From(t.RgTrackGainDb, t.RgTrackPeak, t.RgAlbumGainDb, t.RgAlbumPeak);
 
     private static TimeSpan? Start(TrackRow t) => t.CueStartMs > 0 ? TimeSpan.FromMilliseconds(t.CueStartMs) : null;
 

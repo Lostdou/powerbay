@@ -24,6 +24,11 @@
 
       <!-- contenido -->
       <DockPanel Grid.Column="1" Margin="20,14,12,0">
+        <DockPanel DockPanel.Dock="Top" IsVisible="{Binding ShowSound}">
+          <TextBlock Text="Sonido" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,10" DockPanel.Dock="Top" />
+          <local:SoundView DataContext="{Binding Sound}" />
+        </DockPanel>
+        <DockPanel IsVisible="{Binding ShowLibrary}">
         <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,260" Margin="0,0,0,10">
           <Button Grid.Column="0" Content="←" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" Margin="0,0,10,0" />
           <TextBlock Grid.Column="1" Text="{Binding Header}" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
@@ -63,6 +68,7 @@
             </ListBox.ItemTemplate>
           </ListBox>
         </Grid>
+        </DockPanel>
       </DockPanel>
 
       <!-- cola -->

@@ -1,0 +1,26 @@
+namespace Vibra.Interop;
+
+public enum BandType { Peak = 0, LowShelf = 1, HighShelf = 2 }
+public enum ReplayGainMode { Off = 0, Track = 1, Album = 2 }
+
+/// <summary>Una banda del ecualizador. Q es el factor de calidad (en shelves, la pendiente).</summary>
+public readonly record struct EqBand(BandType Type, float Freq, float Q, float GainDb);
+
+/// <summary>ReplayGain de una pista tal como está en sus etiquetas. NaN = sin dato.</summary>
+public readonly record struct ReplayGainTags(float TrackGainDb, float TrackPeak, float AlbumGainDb, float AlbumPeak)
+{
+    public static ReplayGainTags? From(double? tg, double? tp, double? ag, double? ap) =>
+        tg is null && ag is null ? null
+            : new((float)(tg ?? double.NaN), (float)(tp ?? double.NaN), (float)(ag ?? double.NaN), (float)(ap ?? double.NaN));
+}
+
+/// <summary>Controles de sonido del core. Seguros desde cualquier hilo; se aplican en el siguiente bloque de audio.</summary>
+public interface IDspEngine
+{
+    int MaxBands { get; }
+    void SetEq(bool enabled, float preampDb, IReadOnlyList<EqBand> bands);
+    void SetTone(bool enabled, float bassDb, float trebleDb);
+    void SetLimiter(bool enabled, float ceilingDb);
+    void SetReplayGain(ReplayGainMode mode, float preampDb, float fallbackDb, bool preventClip);
+    void SetCrossfade(int ms);
+}

@@ -8,18 +8,19 @@ sealed class FakeEngine : IAudioEngine
 {
     public int Serial, NextSerial, Counter;
     public string? Path, NextPath;
+    public ReplayGainTags? LastRg, LastNextRg;
     public TimeSpan Pos;
     public PlayerState St = PlayerState.Idle;
     public HashSet<string> Broken = [];
-    public int Open(string path, TimeSpan? s = null, TimeSpan? e = null)
+    public int Open(string path, TimeSpan? s = null, TimeSpan? e = null, ReplayGainTags? rg = null)
     {
         if (Broken.Contains(path)) throw new VibraException("no abre " + path, -1);
-        Path = path; Serial = ++Counter; NextSerial = 0; NextPath = null; Pos = TimeSpan.Zero; St = PlayerState.Paused; return Serial;
+        LastRg = rg; Path = path; Serial = ++Counter; NextSerial = 0; NextPath = null; Pos = TimeSpan.Zero; St = PlayerState.Paused; return Serial;
     }
-    public int SetNext(string path, TimeSpan? s = null, TimeSpan? e = null)
+    public int SetNext(string path, TimeSpan? s = null, TimeSpan? e = null, ReplayGainTags? rg = null)
     {
         if (Broken.Contains(path)) throw new VibraException("no abre " + path, -1);
-        NextPath = path; return NextSerial = ++Counter;
+        LastNextRg = rg; NextPath = path; return NextSerial = ++Counter;
     }
     public void ClearNext() { NextPath = null; NextSerial = 0; }
     public void Play() => St = PlayerState.Playing;
@@ -131,6 +132,20 @@ public class PlaybackTests
         Assert.Equal("t1.flac", e.NextPath);
         e.Gapless(); c.Tick();
         Assert.Equal(1, c.Current!.Id);
+    }
+}
+
+public class ReplayGainPassTests
+{
+    [Fact]
+    public void Track_tags_travel_with_open_and_next()
+    {
+        var e = new FakeEngine(); var c = new PlaybackController(e);
+        var a = new TrackRow(1, "a.flac", "A", null, null, null, null, null, null, null, 180_000, "flac", 44100, 16, 2, null, 0, null, 0, 0, 1, 1, -7.5, 0.9, -9.0, 0.95);
+        var b = a with { Id = 2, Path = "b.flac", RgTrackGainDb = null, RgAlbumGainDb = null };   // sin etiquetas
+        c.Play([a, b]);
+        Assert.Equal(new ReplayGainTags(-7.5f, 0.9f, -9.0f, 0.95f), e.LastRg);
+        Assert.Null(e.LastNextRg);
     }
 }
 

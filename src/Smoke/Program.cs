@@ -41,6 +41,16 @@ if (args.Contains("--test"))
     p.Seek(p.Duration - TimeSpan.FromMilliseconds(600));
     Thread.Sleep(1800);
     Check(p.State == PlayerState.Ended, $"llega al final (estado={p.State})");
+    // Puente DSP: respuesta del EQ y setters sobre un reproductor real
+    var resp = Player.EqResponse(0, [new EqBand(BandType.Peak, 1000, 1f, 6f)], [1000f, 20f]);
+    Check(Math.Abs(resp[0] - 6f) < 0.01f && Math.Abs(resp[1]) < 0.05f, $"EqResponse: 1 kHz = {resp[0]:F3} dB, 20 Hz = {resp[1]:F3} dB");
+    try
+    {
+        p.SetEq(true, -3f, [new EqBand(BandType.LowShelf, 100, 0.707f, 4f), new EqBand(BandType.Peak, 3000, 1f, -2f)]);
+        p.SetTone(true, 2f, -1f); p.SetLimiter(true, -0.5f); p.SetReplayGain(ReplayGainMode.Track, 0f, -6f, true); p.SetCrossfade(3000);
+        Check(true, "setters DSP aceptados por el core");
+    }
+    catch (VibraException ex) { Check(false, "setters DSP: " + ex.Message); }
     Console.WriteLine(fail == 0 ? "M0 OK" : $"M0 FALLÓ ({fail})");
     return fail;
 }

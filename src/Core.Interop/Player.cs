@@ -13,7 +13,7 @@ public sealed class VibraException(string message, int code) : Exception(message
 public readonly record struct PlaybackPosition(int Serial, TimeSpan Position, TimeSpan Duration);
 
 /// <summary>Reproductor sobre el core nativo. Un hilo cualquiera puede llamar; el audio corre en el core.</summary>
-public sealed class Player : IAudioEngine, IDisposable
+public sealed unsafe class Player : IAudioEngine, IDspEngine, IDisposable
 {
     private IntPtr _h;
 
@@ -28,11 +28,17 @@ public sealed class Player : IAudioEngine, IDisposable
     public static Version CoreVersion { get { var v = NativeCore.Version(); return new(v / 10000, v / 100 % 100, v % 100); } }
 
     /// <summary>Abre una pista (o un tramo CUE [start, end) de un archivo) y devuelve su serial.</summary>
-    public int Open(string path, TimeSpan? start = null, TimeSpan? end = null) =>
-        CheckSerial(NativeCore.Open(H, path, Ms(start, 0), Ms(end, -1)), "abrir");
+    public int Open(string path, TimeSpan? start = null, TimeSpan? end = null, ReplayGainTags? rg = null)
+    {
+        var n = ToNative(rg);
+        return CheckSerial(NativeCore.Open(H, path, Ms(start, 0), Ms(end, -1), rg is null ? null : &n), "abrir");
+    }
     /// <summary>Encadena la siguiente pista sin hueco. Devuelve su serial.</summary>
-    public int SetNext(string path, TimeSpan? start = null, TimeSpan? end = null) =>
-        CheckSerial(NativeCore.SetNext(H, path, Ms(start, 0), Ms(end, -1)), "precargar");
+    public int SetNext(string path, TimeSpan? start = null, TimeSpan? end = null, ReplayGainTags? rg = null)
+    {
+        var n = ToNative(rg);
+        return CheckSerial(NativeCore.SetNext(H, path, Ms(start, 0), Ms(end, -1), rg is null ? null : &n), "precargar");
+    }
     public void ClearNext() => NativeCore.ClearNext(H);
     public void Play() => Check(NativeCore.Play(H), "reproducir");
     public void Pause() => Check(NativeCore.Pause(H), "pausar");
@@ -46,6 +52,37 @@ public sealed class Player : IAudioEngine, IDisposable
     public PlayerState State => (PlayerState)NativeCore.State(H);
 
     private IntPtr H => _h != IntPtr.Zero ? _h : throw new ObjectDisposedException(nameof(Player));
+
+    private static NativeCore.NativeRg ToNative(ReplayGainTags? r) =>
+        r is { } v ? new() { TrackGainDb = v.TrackGainDb, TrackPeak = v.TrackPeak, AlbumGainDb = v.AlbumGainDb, AlbumPeak = v.AlbumPeak } : default;
+
+    // ---- DSP ----
+    public int MaxBands => 32;
+
+    public void SetEq(bool enabled, float preampDb, IReadOnlyList<EqBand> bands)
+    {
+        var n = Math.Min(bands.Count, MaxBands);
+        var nb = new NativeCore.NativeBand[n];
+        for (var i = 0; i < n; i++) nb[i] = new() { Type = (int)bands[i].Type, Freq = bands[i].Freq, Q = bands[i].Q, GainDb = bands[i].GainDb };
+        Check(NativeCore.SetEq(H, enabled ? 1 : 0, preampDb, nb, n), "ecualizador");
+    }
+    public void SetTone(bool enabled, float bassDb, float trebleDb) => Check(NativeCore.SetTone(H, enabled ? 1 : 0, bassDb, trebleDb), "tono");
+    public void SetLimiter(bool enabled, float ceilingDb) => Check(NativeCore.SetLimiter(H, enabled ? 1 : 0, ceilingDb), "limitador");
+    public void SetReplayGain(ReplayGainMode mode, float preampDb, float fallbackDb, bool preventClip) =>
+        Check(NativeCore.SetReplayGain(H, (int)mode, preampDb, fallbackDb, preventClip ? 1 : 0), "ReplayGain");
+    public void SetCrossfade(int ms) => Check(NativeCore.SetCrossfade(H, ms), "crossfade");
+
+    /// <summary>Respuesta en frecuencia (dB) de preamp + bandas, para dibujar la curva. No necesita dispositivo de audio.</summary>
+    public static float[] EqResponse(float preampDb, IReadOnlyList<EqBand> bands, ReadOnlySpan<float> freqs, int sampleRate = 48000)
+    {
+        var n = Math.Min(bands.Count, 32);
+        var nb = new NativeCore.NativeBand[n];
+        for (var i = 0; i < n; i++) nb[i] = new() { Type = (int)bands[i].Type, Freq = bands[i].Freq, Q = bands[i].Q, GainDb = bands[i].GainDb };
+        var res = new float[freqs.Length];
+        var rc = NativeCore.EqResponse(preampDb, nb, n, sampleRate, freqs, freqs.Length, res);
+        if (rc != 0) throw new VibraException("Error al calcular la respuesta del EQ", rc);
+        return res;
+    }
 
     private static long Ms(TimeSpan? t, long dflt) => t is { } v ? (long)v.TotalMilliseconds : dflt;
 

@@ -13,8 +13,8 @@ internal static partial class NativeCore
 
     [LibraryImport(Lib, EntryPoint = "vibra_player_create")] internal static partial int PlayerCreate(out IntPtr player);
     [LibraryImport(Lib, EntryPoint = "vibra_player_destroy")] internal static partial void PlayerDestroy(IntPtr player);
-    [LibraryImport(Lib, EntryPoint = "vibra_open", StringMarshalling = StringMarshalling.Utf8)] internal static partial int Open(IntPtr p, string path, long startMs, long endMs);
-    [LibraryImport(Lib, EntryPoint = "vibra_set_next", StringMarshalling = StringMarshalling.Utf8)] internal static partial int SetNext(IntPtr p, string path, long startMs, long endMs);
+    [LibraryImport(Lib, EntryPoint = "vibra_open", StringMarshalling = StringMarshalling.Utf8)] internal static unsafe partial int Open(IntPtr p, string path, long startMs, long endMs, NativeRg* rg);
+    [LibraryImport(Lib, EntryPoint = "vibra_set_next", StringMarshalling = StringMarshalling.Utf8)] internal static unsafe partial int SetNext(IntPtr p, string path, long startMs, long endMs, NativeRg* rg);
     [LibraryImport(Lib, EntryPoint = "vibra_clear_next")] internal static partial void ClearNext(IntPtr p);
     [LibraryImport(Lib, EntryPoint = "vibra_play")] internal static partial int Play(IntPtr p);
     [LibraryImport(Lib, EntryPoint = "vibra_pause")] internal static partial int Pause(IntPtr p);
@@ -22,5 +22,14 @@ internal static partial class NativeCore
     [LibraryImport(Lib, EntryPoint = "vibra_set_volume")] internal static partial int SetVolume(IntPtr p, float gain);
     [LibraryImport(Lib, EntryPoint = "vibra_position")] internal static partial int Position(IntPtr p, out int serial, out long posMs, out long durMs);
     [LibraryImport(Lib, EntryPoint = "vibra_state")] internal static partial int State(IntPtr p);
+    [LibraryImport(Lib, EntryPoint = "vibra_set_eq")] internal static partial int SetEq(IntPtr p, int enabled, float preampDb, ReadOnlySpan<NativeBand> bands, int n);
+    [LibraryImport(Lib, EntryPoint = "vibra_set_tone")] internal static partial int SetTone(IntPtr p, int enabled, float bassDb, float trebleDb);
+    [LibraryImport(Lib, EntryPoint = "vibra_set_limiter")] internal static partial int SetLimiter(IntPtr p, int enabled, float ceilingDb);
+    [LibraryImport(Lib, EntryPoint = "vibra_set_replaygain")] internal static partial int SetReplayGain(IntPtr p, int mode, float preampDb, float fallbackDb, int preventClip);
+    [LibraryImport(Lib, EntryPoint = "vibra_set_crossfade")] internal static partial int SetCrossfade(IntPtr p, int ms);
+    [LibraryImport(Lib, EntryPoint = "vibra_eq_response")] internal static partial int EqResponse(float preampDb, ReadOnlySpan<NativeBand> bands, int n, int sampleRate, ReadOnlySpan<float> freqs, int count, Span<float> outDb);
     [LibraryImport(Lib, EntryPoint = "vibra_last_error")] internal static partial IntPtr LastError(IntPtr p);
+
+    [StructLayout(LayoutKind.Sequential)] internal struct NativeBand { public int Type; public float Freq, Q, GainDb; }
+    [StructLayout(LayoutKind.Sequential)] internal struct NativeRg { public float TrackGainDb, TrackPeak, AlbumGainDb, AlbumPeak; }
 }

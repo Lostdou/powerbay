@@ -9,7 +9,7 @@ using Vibra.Playback;
 
 namespace Vibra.App;
 
-public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders }
+public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders, Sound }
 
 public sealed record NavItem(Section Section, string Name);
 
@@ -42,7 +42,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<NavItem> Nav { get; } =
     [
         new(Section.Songs, "Canciones"), new(Section.Albums, "Álbumes"), new(Section.Artists, "Artistas"),
-        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"),
+        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"), new(Section.Sound, "Sonido"),
     ];
     public ObservableCollection<TrackItem> Tracks { get; } = [];
     public ObservableCollection<GroupRow> Groups { get; } = [];
@@ -57,6 +57,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _scanning;
     [ObservableProperty] private bool _showQueue;
     [ObservableProperty] private bool _isEmpty;
+    [ObservableProperty] private bool _showSound;
+    public bool ShowLibrary => !ShowSound;
+    partial void OnShowSoundChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
+    public SoundViewModel Sound { get; }
 
     [ObservableProperty] private string _nowTitle = "Nada en reproducción";
     [ObservableProperty] private string _nowArtist = "";
@@ -101,6 +105,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
         catch (Exception ex) { Status = "Sin salida de audio: " + ex.Message; }
 
+        Sound = new SoundViewModel(_player, _settings, new EqPresetStore(db));
         RestoreQueue();
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Normal, (_, _) => OnTick());
         _timer.Start();
@@ -148,6 +153,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void LoadSection(Section s)
     {
+        ShowSound = s == Section.Sound;
+        if (ShowSound) { Header = "Sonido"; CanGoBack = false; return; }
         Header = Nav.First(n => n.Section == s).Name;
         CanGoBack = false;
         if (s == Section.Songs) { _groupSection = null; ShowTracks(_repo.Tracks(new TrackFilter(Sort: TrackSort.Title))); return; }
@@ -292,6 +299,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _timer.Stop();
         SaveState();
+        Sound.Persist();
         _player?.Dispose();
     }
 }

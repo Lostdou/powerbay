@@ -178,3 +178,71 @@ public class SettingsTests
         Assert.Equal("all", q.Repeat); Assert.True(q.Shuffle);
     }
 }
+
+public class EqPresetTests
+{
+    const string Sample = """
+        Preamp: -6.2 dB
+        Filter 1: ON LSC Fc 105 Hz Gain 8.1 dB Q 0.70
+        Filter 2: ON PK Fc 2400 Hz Gain -3.4 dB Q 1.20
+        Filter 3: OFF PK Fc 3000 Hz Gain 2.0 dB Q 2.00
+        Filter 4: ON HSC Fc 10000 Hz Gain -2.6 dB Q 0.70
+        Filter 5: ON LP Fc 18000 Hz
+        Filter 6: ON PK Fc 5000 Hz Gain 1.5 dB
+        """;
+
+    [Fact]
+    public void AutoEq_parses_preamp_and_filters()
+    {
+        var p = AutoEq.Parse("Test HP", Sample)!;
+        Assert.Equal(-6.2, p.PreampDb); Assert.Equal("autoeq", p.Source); Assert.Equal("parametric", p.Kind);
+        Assert.Equal(4, p.Bands.Count);                                   // OFF y LP se ignoran
+        Assert.Equal(new EqBandSpec("lowshelf", 105, 0.70, 8.1), p.Bands[0]);
+        Assert.Equal(new EqBandSpec("peak", 2400, 1.20, -3.4), p.Bands[1]);
+        Assert.Equal("highshelf", p.Bands[2].Type);
+        Assert.Equal(1.0, p.Bands[3].Q);                                  // sin Q: 1.0 en peak
+        Assert.Null(AutoEq.Parse("x", "Preamp: -1 dB"));                  // sin filtros no es un preset
+    }
+
+    [Fact]
+    public void Builtins_and_store_roundtrip()
+    {
+        Assert.Contains(EqBuiltins.All, p => p.Name == "Plano" && p.Bands.All(b => b.Gain == 0) && p.PreampDb == 0);
+        var rock = EqBuiltins.All.Single(p => p.Name == "Rock");
+        Assert.Equal(10, rock.Bands.Count); Assert.Equal(-5, rock.PreampDb);   // preamp = -(mayor subida)
+        using var t = new TempLibrary();
+        var s = new EqPresetStore(t.Db);
+        var id = s.Save(AutoEq.Parse("Mi auricular", Sample)!);
+        s.Save(AutoEq.Parse("Mi auricular", Sample)!);                    // mismo nombre/origen: reemplaza
+        var all = s.List();
+        Assert.Single(all); Assert.Equal(4, all[0].Bands.Count); Assert.True(all[0].Id > 0 && id > 0);
+        s.Delete(all[0].Id);
+        Assert.Empty(s.List());
+    }
+}
+
+public class AutoEqSampleTests
+{
+    static string? SampleDir()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+            if (Directory.Exists(Path.Combine(d.FullName, "data", "autoeq"))) return Path.Combine(d.FullName, "data", "autoeq");
+        return null;
+    }
+
+    [Fact]
+    public void All_sample_files_parse()
+    {
+        var dir = SampleDir();
+        Assert.NotNull(dir);
+        var files = Directory.GetFiles(dir!, "*.txt");
+        Assert.True(files.Length >= 15);
+        foreach (var f in files)
+        {
+            var p = AutoEq.Parse(Path.GetFileNameWithoutExtension(f), File.ReadAllText(f));
+            Assert.True(p is { Bands.Count: >= 5 and <= 32 }, f);
+            Assert.True(p!.PreampDb is <= 0 and >= -20, f);
+            Assert.All(p.Bands, b => { Assert.InRange(b.Freq, 10, 22000); Assert.InRange(b.Q, 0.05, 20); Assert.InRange(b.Gain, -20, 20); });
+        }
+    }
+}
