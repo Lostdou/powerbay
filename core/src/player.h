@@ -98,6 +98,12 @@ struct vibra_player {
     std::atomic<uint64_t> written_total{0}, consumed_total{0};
     std::atomic<uint32_t> cb_count{0};
     std::atomic<float> volume{1.0f};
+    // Tap de lo que suena (post DSP, antes del volumen: la visualización no depende del control de volumen) para visualización: el callback escribe, la UI copia lo más reciente (un desgarro es inocuo).
+    static constexpr size_t kTap = 8192;
+    std::vector<float> tap = std::vector<float>(kTap * 2, 0.f);
+    std::atomic<uint64_t> tap_w{0};
+    int pcm_tap(float* out, int frames) const;
+    int spectrum(float* db, int bands) const;
     std::string last_error;
 };
 

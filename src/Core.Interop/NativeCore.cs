@@ -32,6 +32,8 @@ internal static partial class NativeCore
     [LibraryImport(Lib, EntryPoint = "vibra_output_name")] internal static unsafe partial int OutputName(IntPtr p, int index, byte* buf, int cap);
     [LibraryImport(Lib, EntryPoint = "vibra_set_output")] internal static partial int SetOutput(IntPtr p, int index, int exclusive, int followRate, int dither);
     [LibraryImport(Lib, EntryPoint = "vibra_output_state")] internal static partial int OutputState(IntPtr p, out int rate, out int bits, out int exclusive);
+    [LibraryImport(Lib, EntryPoint = "vibra_pcm_tap")] internal static partial int PcmTap(IntPtr p, Span<float> stereo, int frames);
+    [LibraryImport(Lib, EntryPoint = "vibra_spectrum")] internal static partial int Spectrum(IntPtr p, Span<float> db, int bands);
     [LibraryImport(Lib, EntryPoint = "vibra_last_error")] internal static partial IntPtr LastError(IntPtr p);
 
     [StructLayout(LayoutKind.Sequential)] internal struct NativeBand { public int Type; public float Freq, Q, GainDb; }

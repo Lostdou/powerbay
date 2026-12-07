@@ -16,7 +16,7 @@ extern "C" {
 #  define VIBRA_API __attribute__((visibility("default")))
 #endif
 
-#define VIBRA_ABI_VERSION 5
+#define VIBRA_ABI_VERSION 6
 
 enum { VIBRA_OK = 0, VIBRA_E_OPEN = -1, VIBRA_E_FORMAT = -2, VIBRA_E_DEVICE = -3, VIBRA_E_ARG = -4, VIBRA_E_RATE = -5 };
 enum { VIBRA_STATE_IDLE = 0, VIBRA_STATE_PLAYING = 1, VIBRA_STATE_PAUSED = 2, VIBRA_STATE_ENDED = 3 };
@@ -74,6 +74,12 @@ VIBRA_API int vibra_output_name(vibra_player*, int index, char* utf8_buf, int ca
  * archivo (sin remuestreo). dither: TPDF al convertir a 16/24 bit cuando la señal fue procesada. Reabre la pista actual. */
 VIBRA_API int vibra_set_output(vibra_player*, int index, int exclusive, int follow_rate, int dither);
 VIBRA_API int vibra_output_state(const vibra_player*, int* rate, int* bits, int* exclusive);
+
+/* ---- Visualización ---- */
+/* Últimos 'frames' (<= 4096) estéreo intercalados de lo que suena (tras DSP, antes del volumen). Devuelve los frames reales (el resto va a ceros). */
+VIBRA_API int vibra_pcm_tap(vibra_player*, float* stereo, int frames);
+/* Espectro en 'bands' (4..256) bandas logarítmicas de 20 Hz a 20 kHz, en dBFS (-100..0). */
+VIBRA_API int vibra_spectrum(vibra_player*, float* db, int bands);
 
 VIBRA_API const char* vibra_last_error(const vibra_player*);
 

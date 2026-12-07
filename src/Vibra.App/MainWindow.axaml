@@ -28,6 +28,11 @@
           <TextBlock Text="Sonido" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,10" DockPanel.Dock="Top" />
           <local:SoundView DataContext="{Binding Sound}" />
         </DockPanel>
+        <DockPanel DockPanel.Dock="Top" IsVisible="{Binding ShowVisualizer}">
+          <TextBlock Text="Visualizador" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,10" DockPanel.Dock="Top" />
+          <TextBlock DockPanel.Dock="Top" Text="Espectro en vivo de lo que suena (20 Hz – 20 kHz)." Foreground="#8B93A1" FontSize="12" Margin="0,0,0,10" />
+          <local:SpectrumControl Levels="{Binding Visual.Levels}" Peaks="{Binding Visual.Peaks}" Height="320" Margin="0,0,0,16" />
+        </DockPanel>
         <DockPanel IsVisible="{Binding ShowLibrary}">
         <Grid DockPanel.Dock="Top" ColumnDefinitions="Auto,*,260" Margin="0,0,0,10">
           <Button Grid.Column="0" Content="←" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" Margin="0,0,10,0" />

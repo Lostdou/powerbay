@@ -425,12 +425,49 @@ static int test_output() {
     return 0;
 }
 
+// M6: tap de PCM y espectro. Seno de 1 kHz a 0.5 -> la banda de 1 kHz marca ~-6 dBFS y las lejanas quedan muy abajo.
+static int test_spectrum() {
+    const std::string wav = (std::filesystem::temp_directory_path() / "vibra_spec_test.wav").string();
+    std::vector<float> pcm(48000 * 2 * 2);
+    for (size_t i = 0; i < pcm.size() / 2; ++i) pcm[i * 2] = pcm[i * 2 + 1] = static_cast<float>(0.5 * std::sin(2 * 3.14159265358979323846 * 1000.0 * i / 48000));
+    CHECK(write_wav48(wav, pcm));
+    vibra_player p(false);
+    std::string err;
+    CHECK(p.open(wav.c_str(), 0, -1, RgInfo{}, err) > 0);
+    float db[64];
+    CHECK(vibra_spectrum(&p, db, 3) == VIBRA_E_ARG);
+    {   // antes de reproducir: silencio
+        CHECK(p.spectrum(db, 64) == 64);
+        for (float v : db) CHECK(v <= -99.f);
+    }
+    p.playing.store(true);
+    std::vector<float> blk(512 * 2);
+    for (int i = 0; i < 40; ++i) { p.render(blk.data(), 512); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }   // ~20k frames
+    float tapbuf[8];
+    CHECK(p.pcm_tap(tapbuf, 4) == 4);
+    CHECK(std::fabs(tapbuf[6] - blk[511 * 2]) < 1e-9f);   // el último frame del tap es el último renderizado
+    CHECK(p.spectrum(db, 64) == 64);
+    const double lo = 20.0, hi = 20000.0;
+    int bpeak = 0;
+    for (int b = 1; b < 64; ++b) if (db[b] > db[bpeak]) bpeak = b;
+    const double f0 = lo * std::pow(hi / lo, bpeak / 64.0), f1 = lo * std::pow(hi / lo, (bpeak + 1) / 64.0);
+    std::printf("spectrum: pico banda %d (%.0f-%.0f Hz) = %.2f dBFS\n", bpeak, f0, f1, db[bpeak]);
+    CHECK(f0 <= 1000.0 && f1 >= 1000.0);
+    CHECK(std::fabs(db[bpeak] - (-6.02f)) < 1.6f);   // pérdida por scalloping de Hann <= 1.42 dB
+    int far_ok = 0;
+    for (int b = 0; b < 64; ++b) if (std::abs(b - bpeak) >= 6 && db[b] < -50.f) ++far_ok;
+    CHECK(far_ok >= 50);   // el resto del espectro está muy abajo (fuga de Hann)
+    std::remove(wav.c_str());
+    std::puts("spectrum: ok");
+    return 0;
+}
+
 int main() {
     CHECK(vibra_abi_version() == VIBRA_ABI_VERSION);
     CHECK(vibra_version() > 0);
     CHECK(vibra_pointer_bits() == 32 || vibra_pointer_bits() == 64);
     if (test_ring()) return 1;
-    if (test_output()) return 1;
+    if (test_output() || test_spectrum()) return 1;
     if (test_resampler() || test_replaygain() || test_crossfade()) return 1;
     if (test_eq_response() || test_eq_time_domain() || test_limiter() || test_dsp_param_race()) return 1;
     if (const char* f = std::getenv("VIBRA_TEST_FILE")) {

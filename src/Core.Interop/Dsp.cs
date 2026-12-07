@@ -36,3 +36,12 @@ public interface IOutputEngine
     string? SetOutput(int device, bool exclusive, bool followFileRate, bool dither);
     OutputState Output { get; }
 }
+
+/// <summary>Datos de lo que suena para visualizaciones. Seguro desde cualquier hilo.</summary>
+public interface IVisualEngine
+{
+    /// <summary>Rellena <paramref name="db"/> con bandas log 20 Hz..20 kHz en dBFS (-100..0).</summary>
+    void Spectrum(Span<float> db);
+    /// <summary>Copia los últimos <c>stereo.Length / 2</c> frames (máx. 4096) estéreo intercalados; devuelve los reales.</summary>
+    int Tap(Span<float> stereo);
+}

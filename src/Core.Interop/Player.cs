@@ -13,7 +13,7 @@ public sealed class VibraException(string message, int code) : Exception(message
 public readonly record struct PlaybackPosition(int Serial, TimeSpan Position, TimeSpan Duration);
 
 /// <summary>Reproductor sobre el core nativo. Un hilo cualquiera puede llamar; el audio corre en el core.</summary>
-public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IDisposable
+public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVisualEngine, IDisposable
 {
     private IntPtr _h;
 
@@ -70,6 +70,9 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IDi
     public void SetLimiter(bool enabled, float ceilingDb) => Check(NativeCore.SetLimiter(H, enabled ? 1 : 0, ceilingDb), "limitador");
     public void SetReplayGain(ReplayGainMode mode, float preampDb, float fallbackDb, bool preventClip) =>
         Check(NativeCore.SetReplayGain(H, (int)mode, preampDb, fallbackDb, preventClip ? 1 : 0), "ReplayGain");
+    public void Spectrum(Span<float> db) { var rc = NativeCore.Spectrum(H, db, db.Length); if (rc < 0) Check(rc, "espectro"); }
+    public int Tap(Span<float> stereo) { var n = NativeCore.PcmTap(H, stereo, stereo.Length / 2); return n < 0 ? 0 : n; }
+
     public IReadOnlyList<string> Devices()
     {
         var n = NativeCore.OutputCount(H);

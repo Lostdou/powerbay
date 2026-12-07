@@ -1,4 +1,5 @@
 #include "player.h"
+#include "fft.h"
 
 #include <algorithm>
 #include <chrono>
@@ -31,9 +32,52 @@ void vibra_player::render(float* o, uint32_t frames) {
     }
     consumed_total.fetch_add(n, std::memory_order_release);
     dsp.process(o, n);
+    uint64_t w = tap_w.load(std::memory_order_relaxed);
+    for (size_t i = 0; i < n; ++i, ++w) {
+        const size_t k = static_cast<size_t>(w & (kTap - 1)) * 2;
+        tap[k] = o[i * 2]; tap[k + 1] = o[i * 2 + 1];
+    }
+    tap_w.store(w, std::memory_order_release);
     const float g = volume.load(std::memory_order_relaxed);
     if (g != 1.0f)
         for (size_t i = 0; i < n * vibra::kChannels; ++i) o[i] *= g;
+}
+
+// Últimos 'frames' (<= kTap/2) que sonaron; lo que aún no existe se rellena con ceros al principio. Devuelve frames válidos.
+int vibra_player::pcm_tap(float* out, int frames) const {
+    if (frames <= 0 || static_cast<size_t>(frames) > kTap / 2) return 0;
+    const uint64_t w = tap_w.load(std::memory_order_acquire);
+    const int have = static_cast<int>(std::min<uint64_t>(w, static_cast<uint64_t>(frames)));
+    std::memset(out, 0, static_cast<size_t>(frames - have) * 2 * sizeof(float));
+    for (int i = 0; i < have; ++i) {
+        const size_t k = static_cast<size_t>((w - static_cast<uint64_t>(have) + static_cast<uint64_t>(i)) & (kTap - 1)) * 2;
+        out[static_cast<size_t>(frames - have + i) * 2] = tap[k];
+        out[static_cast<size_t>(frames - have + i) * 2 + 1] = tap[k + 1];
+    }
+    return have;
+}
+
+// Espectro en 'bands' bandas logarítmicas 20 Hz..20 kHz (o Nyquist), dBFS: un seno de plena escala marca 0 dB en su banda.
+int vibra_player::spectrum(float* db, int bands) const {
+    constexpr int N = 4096;
+    if (bands < 4 || bands > 256) return VIBRA_E_ARG;
+    float re[N], im[N], buf[N * 2];
+    pcm_tap(buf, N);
+    for (int i = 0; i < N; ++i) {
+        const float w = 0.5f - 0.5f * std::cos(2.0f * 3.14159265f * static_cast<float>(i) / (N - 1));   // Hann
+        re[i] = 0.5f * (buf[i * 2] + buf[i * 2 + 1]) * w; im[i] = 0.f;
+    }
+    vibra::fft(re, im, N);
+    const double sr = rate.load(), hi = std::min(20000.0, sr / 2.0), lo = 20.0, binhz = sr / N;
+    for (int b = 0; b < bands; ++b) {
+        const double f0 = lo * std::pow(hi / lo, static_cast<double>(b) / bands), f1 = lo * std::pow(hi / lo, static_cast<double>(b + 1) / bands);
+        int k0 = static_cast<int>(std::floor(f0 / binhz)), k1 = static_cast<int>(std::ceil(f1 / binhz));
+        k0 = std::clamp(k0, 1, N / 2 - 1); k1 = std::clamp(std::max(k1, k0 + 1), 2, N / 2);
+        float m = 0.f;
+        for (int k = k0; k < k1; ++k) m = std::max(m, std::hypot(re[k], im[k]));
+        db[b] = std::max(-100.0f, 20.0f * std::log10(std::max(m / (N / 4.0f), 1e-6f)));
+    }
+    return bands;
 }
 
 static float rnd01(uint32_t& s) {   // xorshift32 -> [0,1)
@@ -539,6 +583,8 @@ int vibra_output_state(const vibra_player* p, int* rate, int* bits, int* exclusi
     *rate = p->rate.load(); *bits = p->out_bits.load(); *exclusive = p->exclusive_on.load() ? 1 : 0;
     return VIBRA_OK;
 }
+int vibra_pcm_tap(vibra_player* p, float* stereo, int frames) { return p && stereo ? p->pcm_tap(stereo, frames) : VIBRA_E_ARG; }
+int vibra_spectrum(vibra_player* p, float* db, int bands) { return p && db ? p->spectrum(db, bands) : VIBRA_E_ARG; }
 int vibra_set_crossfade(vibra_player* p, int ms) {
     if (!p || ms < 0 || ms > 30000) return VIBRA_E_ARG;
     p->xfade_ms.store(ms);
