@@ -1,0 +1,150 @@
+# Vibra — Arquitectura (F2)
+
+Clon de escritorio Windows (x64 principal, x86 secundario) de un reproductor de música.
+Adaptación de `replica-architect` a escritorio: sin servidor, sin auth, sin pagos; "API" = frontera C++/.NET.
+
+## 1. Stack
+
+| Capa | Elección | Por qué |
+|---|---|---|
+| Core de audio | C++20, CMake+Ninja, MSVC; DLL `vibracore.dll` con API C | Tiempo real sin GC; igual que el original (core nativo) |
+| Decode | FFmpeg (libavformat/libavcodec), enlace dinámico | LGPL; cubre mp3/flac/ogg/opus/m4a/wav/wv/ape |
+| Salida | miniaudio sobre WASAPI shared; exclusive en F5 | Un solo header; maneja dispositivos y callbacks |
+| Resampler | soxr (F5) | Calidad alta, LGPL |
+| DSP | propio: biquads RBJ, limiter, fade, RG | El EQ es el producto; se valida por tests numéricos |
+| Visualizador | projectM (F6) | Lee `.milk`; evita escribir un parser EEL |
+| UI | .NET 10 + Avalonia | Decisión del usuario (.NET) |
+| Tags | **TagLibSharp** en .NET (cambio vs plan inicial) | El escaneo es I/O, no tiempo real: menos superficie C++ |
+| Biblioteca | SQLite (`Microsoft.Data.Sqlite`), FTS5 | Local, sin servidor; esquema en `db/schema.sql` |
+| Windows | SMTC (WinRT) + teclas multimedia, bandeja | `net10.0-windows10.0.19041` |
+| Tests | C++: ejecutable + Catch2 al llegar F4; .NET: xUnit | Ya existe `core_tests` |
+
+Una sola base de datos, un proceso, una DLL. Sin plugins dinámicos ni microservicios.
+
+## 2. Reparto de responsabilidades
+
+| Core C++ | .NET |
+|---|---|
+| Abrir/decodificar, hilo de decode, ring buffer | UI, navegación, estados vacíos |
+| Cadena DSP, crossfade, gapless, ReplayGain (aplicar) | Biblioteca SQLite, escaneo y tags (TagLibSharp), CUE |
+| Salida WASAPI, dispositivos | Cola, playlists, repeat/shuffle (decide *qué* sigue) |
+| Forma de onda de una pista, FFT/espectro, projectM | SMTC, atajos, bandeja, persistencia de ajustes |
+| Respuesta en frecuencia del EQ (para dibujar la curva) | Presets EQ (JSON), importar AutoEq |
+
+Regla: **.NET decide qué suena y cuándo; el core decide cómo suena.** El hilo de audio nunca llama a .NET:
+publica eventos a una cola lock-free que un hilo "dispatcher" del core entrega por callback.
+
+## 3. Frontera C (propuesta de `vibra.h`, se añade por hitos)
+
+```c
+typedef struct vibra_player vibra_player;           /* handle opaco */
+typedef enum { VIBRA_OK=0, VIBRA_E_OPEN=-1, VIBRA_E_FORMAT=-2, VIBRA_E_DEVICE=-3, VIBRA_E_ARG=-4 } vibra_status;
+
+/* Ciclo de vida */
+vibra_status vibra_player_create(const vibra_config* cfg, vibra_player** out);
+void         vibra_player_destroy(vibra_player*);
+
+/* Transporte. 'next' habilita gapless/crossfade: .NET precarga la siguiente pista. */
+vibra_status vibra_open(vibra_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms /* CUE; -1 = fin */);
+vibra_status vibra_set_next(vibra_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms);
+vibra_status vibra_play(vibra_player*);   vibra_status vibra_pause(vibra_player*);
+vibra_status vibra_stop(vibra_player*);   vibra_status vibra_seek(vibra_player*, int64_t ms);
+int64_t      vibra_position_ms(const vibra_player*);
+
+/* DSP (copias atómicas; seguro desde cualquier hilo) */
+vibra_status vibra_set_eq(vibra_player*, const vibra_eq* eq);             /* preamp + N bandas {type,freq,q,gain} */
+vibra_status vibra_set_tone(vibra_player*, float bass_pct, float treble_pct);
+vibra_status vibra_set_limiter(vibra_player*, int enabled);
+vibra_status vibra_set_replaygain(vibra_player*, int mode /*0 off,1 track,2 album*/, float preamp_db, const vibra_rg* tags);
+vibra_status vibra_set_crossfade(vibra_player*, int ms);
+vibra_status vibra_eq_response(const vibra_eq*, int sample_rate, const float* freqs, int n, float* out_db);
+
+/* Salida */
+int          vibra_output_count(void);  vibra_status vibra_output_info(int i, vibra_output_info_t* out);
+vibra_status vibra_set_output(vibra_player*, int index, int exclusive);
+
+/* Eventos: track_started, track_ended, error, device_lost, position (cada ~100 ms) */
+typedef void (*vibra_event_cb)(const vibra_event* ev, void* user);
+void         vibra_set_event_callback(vibra_player*, vibra_event_cb, void* user);
+
+/* Utilidades fuera de tiempo real */
+vibra_status vibra_waveform(const char* utf8_path, int buckets, float* out_peak);   /* para waveseek */
+vibra_status vibra_spectrum(vibra_player*, float* out_bins, int n);                /* FFT */
+```
+
+Reglas de la frontera: cadenas UTF-8; sin excepciones C++ cruzando (`try/catch` → `vibra_status`); structs planas con
+`size` al inicio para poder crecer; `VIBRA_ABI_VERSION` sube si algo rompe. En .NET: `LibraryImport` + `SafeHandle`.
+
+## 4. Tubería de audio (por qué en este orden)
+
+```
+[hilo decode A] ─┐                                     ┌─ ring buffer → callback WASAPI (hilo de audio)
+                 ├─► slots A/B ─► fade/crossfade ─► RG ─► Preamp ─► EQ(biquads) ─► Tone ─► Limiter ─► (resampler) ─► out
+[hilo decode B] ─┘
+```
+
+- **Slots A/B** (observado: dos contextos de crossfade). Gapless = B ya decodificado en el ring cuando A termina; crossfade = mezcla con curva.
+- **Hilos:** decode (1 por slot), audio (callback del SO, sin locks ni alloc), dispatcher de eventos. Reconfigurar formato = parar, reconstruir cadena, seguir.
+- **Parámetros DSP:** doble buffer + puntero atómico; el callback lee la versión vigente; sin mutex en el hilo de audio.
+- **ReplayGain:** ganancia en milibel aplicada como preamp antes del EQ; limiter evita clipping con picos RG.
+- **Curva de crossfade:** potencia constante (equal-power) por defecto, configurable.
+
+## 5. EQ: formato propio
+
+Preset = `{ preamp_db, kind: graphic|parametric, bands:[{type: peak|lowshelf|highshelf, freq, q, gain}] }` en JSON (`eq_presets.bands`).
+Gráfico = 10 bandas fijas (31…16k) tipo `peak`, Q derivado del ancho de octava. AutoEq: se importa desde el repo upstream
+(`ParametricEQ.txt` → bandas) con un conversor en .NET.
+Validación F4: respuesta en frecuencia de cada biquad vs fórmula RBJ (±0,1 dB) con `vibra_eq_response`.
+
+## 6. Biblioteca y escaneo (.NET)
+
+1. `library_roots` → `FileSystemEnumerator` en un `Task` de baja prioridad.
+2. Por archivo: si `(path, mtime, size)` no cambió → saltar. Si cambió: TagLibSharp → upsert artistas/álbumes/géneros/pista en una transacción por lote (≈500 archivos).
+3. CUE: `.cue` junto a un `.flac/.wav` → N filas con `cue_start_ms`/`cue_end_ms`.
+4. Portadas: embebida o `cover.jpg|folder.jpg` → caché en `%LOCALAPPDATA%\Vibra\art\<sha256>.jpg`.
+5. Rutas largas y Unicode: usar APIs con prefijo `\\?\` y UTF-8 en la frontera. Archivos borrados: marcar y purgar tras el escaneo.
+6. Vistas = consultas SQL sobre `tracks` (Albums, Artists, Genres, Years, Composers, Most Played, Top Rated); FTS5 para búsqueda.
+
+## 7. Estructura del repo y de la solución
+
+```
+core/            vibracore (C++)      include/vibra.h  src/{decode,dsp,output,player}  tests/
+db/schema.sql    esquema SQLite (migración 1)
+src/Vibra.Interop    P/Invoke + SafeHandle
+src/Vibra.Library    SQLite, escáner, repos (sin UI; testeable)
+src/Vibra.Playback   cola, repeat/shuffle, orquesta el core
+src/Vibra.App        Avalonia (MVVM), SMTC, bandeja
+tests/               xUnit (.NET) + core_tests (C++)
+```
+
+## 8. Partes que muerden
+
+- **Gapless/crossfade:** el cambio de slot ocurre en el hilo de audio; sin glitches si el ring B se llena antes. Test: concatenar PCM y comparar.
+- **WASAPI exclusive:** formatos y buffers varían por dispositivo; reconectar al desenchufar (`device_lost`). Tamaño de buffer configurable.
+- **Rendimiento de escaneo:** 10 000 pistas < 60 s → lotes en transacción, TagLibSharp en paralelo limitado (4), no leer portadas en la pasada rápida.
+- **Hilos y .NET:** el callback de eventos llega en un hilo del core; marshalling al hilo UI (`Dispatcher.UIThread`).
+- **x86 de 32 bits:** FFmpeg/vcpkg triplet `x86-windows`; el espacio de direcciones (2 GB) limita cachés.
+- **Licencias:** FFmpeg, soxr y projectM son LGPL ⇒ enlace dinámico y atribuciones; no se distribuye código ni assets del original.
+- **Seeks en VBR/CUE:** `avformat_seek_file` y precisión de ±10 ms; para MP3 sin tabla, preescaneo.
+- **Reloj y deriva:** posición = frames escritos / tasa, no `DateTime`.
+
+## 9. Orden de construcción (hitos)
+
+| Hito | Contenido | Pantallas | Tablas |
+|---|---|---|---|
+| **M0 Rebanada vertical** | Consola .NET abre un FLAC y lo reproduce por la DLL (decode+WASAPI). Play/pausa/seek. | — | — |
+| **M1 Biblioteca** | Escanear carpeta, All Songs / Albums / Artists / Folders | S02 | library_roots, folders, tracks, artists, albums, genres |
+| **M2 Reproductor** | Pantalla S01/S06: portada, waveseek, cola, repeat/shuffle, gapless, SMTC | S01, S06 | queue_items, queue_state |
+| **M3 Resto de must** | Búsqueda, Years/Composers/Genres, ajustes básicos | S02, S05 | settings, tracks_fts |
+| **M4 DSP (F4)** | EQ 10 bandas + preamp, tone, limiter, RG, crossfade, presets/AutoEq | S03 | eq_presets |
+| **M5 Hi-res (F5)** | WASAPI exclusive, soxr, dither | S05 audio | — |
+| **M6 Visualizador (F6)** | projectM, espectro | S01 | — |
+| **M7 Pulido (F7)** | Playlists, bookmarks, letras, temas, tray | S04 | playlists, bookmarks |
+
+Criterios de aceptación (gapless sin hueco, scan 10 000 < 60 s, seek ±10 ms, EQ ±0,1 dB, null-test bit-perfect).
+
+## 10. Decisiones abiertas
+
+1. Avalonia vs WinUI 3 (se mantiene Avalonia salvo que quieras estética nativa Fluent).
+2. TagLibSharp (.NET) vs TagLib C++: se eligió .NET; reconsiderar si el escaneo no llega a 60 s.
+3. Curva de crossfade: pendiente de medir en el dispositivo.

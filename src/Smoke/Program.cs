@@ -1,0 +1,54 @@
+using Vibra.Interop;
+
+// Uso: Smoke                     -> verifica el puente (versión, bits)
+//      Smoke <archivo> [--test]  -> reproduce; con --test hace una prueba automática (volumen bajo, ~5 s)
+Console.WriteLine($"vibracore abi={Player.AbiVersion} version={Player.CoreVersion} native_bits={Player.NativeBits} managed_bits={IntPtr.Size * 8}");
+if (Player.NativeBits != IntPtr.Size * 8) return 1;
+if (args.Length == 0) return 0;
+
+using var p = new Player();
+p.Open(args[0]);
+Console.WriteLine($"duración={p.Duration.TotalSeconds:F3} s");
+
+if (args.Contains("--test"))
+{
+    int fail = 0;
+    void Check(bool ok, string what) { Console.WriteLine($"{(ok ? "OK  " : "FAIL")} {what}"); if (!ok) fail++; }
+
+    p.Volume = 0.15f;
+    p.Play();
+    Thread.Sleep(1500);
+    var t1 = p.Position;
+    Check(t1 > TimeSpan.FromMilliseconds(1000) && t1 < TimeSpan.FromMilliseconds(2000), $"avanza en reproducción (pos={t1.TotalMilliseconds:F0} ms tras 1500 ms)");
+
+    p.Pause();
+    Thread.Sleep(100);
+    var tp = p.Position; Thread.Sleep(500);
+    Check(Math.Abs((p.Position - tp).TotalMilliseconds) < 5, "en pausa no avanza");
+
+    var target = p.Duration / 2;
+    p.Seek(target);
+    Thread.Sleep(300);                 // el seek es asíncrono (hilo de decode)
+    var ts = p.Position;
+    Check(Math.Abs((ts - target).TotalMilliseconds) < 50, $"seek a {target.TotalSeconds:F1}s cae en ±50 ms (pos={ts.TotalMilliseconds:F0})");
+
+    p.Play();
+    Thread.Sleep(1000);
+    var t2 = p.Position - ts;
+    Check(t2 > TimeSpan.FromMilliseconds(800) && t2 < TimeSpan.FromMilliseconds(1300), $"avanza tras seek (+{t2.TotalMilliseconds:F0} ms en 1000 ms)");
+
+    p.Seek(p.Duration - TimeSpan.FromMilliseconds(600));
+    Thread.Sleep(1800);
+    Check(p.State == PlayerState.Ended, $"llega al final (estado={p.State})");
+    Console.WriteLine(fail == 0 ? "M0 OK" : $"M0 FALLÓ ({fail})");
+    return fail;
+}
+
+p.Play();
+while (p.State is PlayerState.Playing or PlayerState.Paused)
+{
+    Console.Write($"\r{p.Position.TotalSeconds:F1} / {p.Duration.TotalSeconds:F1} s  ");
+    Thread.Sleep(250);
+}
+Console.WriteLine();
+return 0;

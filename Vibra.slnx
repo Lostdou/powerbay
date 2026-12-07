@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Core.Interop/Core.Interop.csproj" />
+  <Project Path="src/Smoke/Smoke.csproj" />
+</Solution>

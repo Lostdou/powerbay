@@ -1,0 +1,166 @@
+#include "decoder.h"
+
+#include <algorithm>
+#include <cstring>
+#include <vector>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/channel_layout.h>
+#include <libavutil/opt.h>
+#include <libswresample/swresample.h>
+}
+
+namespace vibra {
+
+struct Decoder::Impl {
+    AVFormatContext* fmt = nullptr;
+    AVCodecContext* ctx = nullptr;
+    SwrContext* swr = nullptr;
+    AVPacket* pkt = nullptr;
+    AVFrame* frame = nullptr;
+    int stream = -1;
+    AVRational tb{1, 1};
+
+    std::vector<float> pend;     // frames ya convertidos y pendientes de entregar
+    size_t pend_pos = 0;         // en floats
+    bool draining = false, done = false;
+    int64_t seek_target_us = -1; // >=0: descartar hasta este instante
+
+    ~Impl() {
+        swr_free(&swr);
+        av_frame_free(&frame);
+        av_packet_free(&pkt);
+        avcodec_free_context(&ctx);
+        avformat_close_input(&fmt);
+    }
+
+    bool init_swr() {
+        swr_free(&swr);
+        AVChannelLayout out{};
+        av_channel_layout_default(&out, kChannels);
+        if (ctx->ch_layout.order == AV_CHANNEL_ORDER_UNSPEC)
+            av_channel_layout_default(&ctx->ch_layout, ctx->ch_layout.nb_channels);
+        if (swr_alloc_set_opts2(&swr, &out, AV_SAMPLE_FMT_FLT, kRate, &ctx->ch_layout, ctx->sample_fmt,
+                                ctx->sample_rate, 0, nullptr) < 0)
+            return false;
+        return swr_init(swr) >= 0;
+    }
+
+    // Convierte (o vacía si f == nullptr) y aplica el descarte de seek.
+    void convert(const AVFrame* f) {
+        const int in_n = f ? f->nb_samples : 0;
+        const int cap = swr_get_out_samples(swr, in_n) + 64;
+        pend.assign(static_cast<size_t>(cap) * kChannels, 0.f);
+        pend_pos = 0;
+        uint8_t* o[1] = {reinterpret_cast<uint8_t*>(pend.data())};
+        int n = swr_convert(swr, o, cap, f ? const_cast<const uint8_t**>(f->extended_data) : nullptr, in_n);
+        if (n < 0) n = 0;
+        pend.resize(static_cast<size_t>(n) * kChannels);
+
+        if (f && seek_target_us >= 0) {
+            int64_t ts = f->best_effort_timestamp;
+            if (ts != AV_NOPTS_VALUE) {
+                const int64_t start_us = av_rescale_q(ts, tb, AVRational{1, 1000000});
+                const int64_t drop = (seek_target_us - start_us) * kRate / 1000000;
+                if (drop > 0) pend_pos = std::min<size_t>(pend.size(), static_cast<size_t>(drop) * kChannels);
+            }
+            seek_target_us = -1;
+        }
+    }
+};
+
+Decoder::Decoder(std::unique_ptr<Impl> p) : p_(std::move(p)) {}
+Decoder::~Decoder() = default;
+
+std::unique_ptr<Decoder> Decoder::open(const char* utf8_path, std::string& err) {
+    auto p = std::make_unique<Impl>();
+    auto fail = [&](const char* what, int rc) {
+        char buf[128] = {};
+        av_strerror(rc, buf, sizeof buf);
+        err = std::string(what) + ": " + buf;
+        return std::unique_ptr<Decoder>();
+    };
+    int rc = avformat_open_input(&p->fmt, utf8_path, nullptr, nullptr);
+    if (rc < 0) return fail("open", rc);
+    if ((rc = avformat_find_stream_info(p->fmt, nullptr)) < 0) return fail("stream_info", rc);
+
+    const AVCodec* codec = nullptr;
+    p->stream = av_find_best_stream(p->fmt, AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
+    if (p->stream < 0 || !codec) return fail("no audio stream", p->stream < 0 ? p->stream : AVERROR_STREAM_NOT_FOUND);
+
+    AVStream* st = p->fmt->streams[p->stream];
+    p->tb = st->time_base;
+    p->ctx = avcodec_alloc_context3(codec);
+    if (!p->ctx) return fail("alloc codec", AVERROR(ENOMEM));
+    if ((rc = avcodec_parameters_to_context(p->ctx, st->codecpar)) < 0) return fail("codec params", rc);
+    if ((rc = avcodec_open2(p->ctx, codec, nullptr)) < 0) return fail("codec open", rc);
+    if (!p->init_swr()) return fail("resampler", AVERROR(EINVAL));
+
+    p->pkt = av_packet_alloc();
+    p->frame = av_frame_alloc();
+    if (!p->pkt || !p->frame) return fail("alloc", AVERROR(ENOMEM));
+    return std::unique_ptr<Decoder>(new Decoder(std::move(p)));
+}
+
+int64_t Decoder::duration_ms() const {
+    const Impl& i = *p_;
+    if (i.fmt->duration > 0) return i.fmt->duration / 1000;  // AV_TIME_BASE = 1e6
+    const AVStream* st = i.fmt->streams[i.stream];
+    if (st->duration > 0) return av_rescale_q(st->duration, st->time_base, AVRational{1, 1000});
+    return 0;
+}
+
+bool Decoder::seek_ms(int64_t ms) {
+    Impl& i = *p_;
+    if (ms < 0) ms = 0;
+    const int64_t us = ms * 1000;
+    if (avformat_seek_file(i.fmt, -1, INT64_MIN, us, us, 0) < 0) return false;
+    avcodec_flush_buffers(i.ctx);
+    i.init_swr();  // descarta el estado interno del resampler
+    i.pend.clear();
+    i.pend_pos = 0;
+    i.draining = i.done = false;
+    i.seek_target_us = us;
+    return true;
+}
+
+int Decoder::read(float* out, int max_frames) {
+    Impl& i = *p_;
+    for (;;) {
+        if (i.pend_pos < i.pend.size()) {
+            const int n = std::min<int>(max_frames, static_cast<int>((i.pend.size() - i.pend_pos) / kChannels));
+            std::memcpy(out, i.pend.data() + i.pend_pos, static_cast<size_t>(n) * kChannels * sizeof(float));
+            i.pend_pos += static_cast<size_t>(n) * kChannels;
+            return n;
+        }
+        if (i.done) return 0;
+
+        int rc = avcodec_receive_frame(i.ctx, i.frame);
+        if (rc == 0) {
+            i.convert(i.frame);
+            av_frame_unref(i.frame);
+        } else if (rc == AVERROR(EAGAIN)) {
+            rc = av_read_frame(i.fmt, i.pkt);
+            if (rc < 0) {  // fin de archivo (o error de lectura): vaciar el decoder
+                if (!i.draining) {
+                    avcodec_send_packet(i.ctx, nullptr);
+                    i.draining = true;
+                } else {
+                    i.done = true;
+                }
+            } else {
+                if (i.pkt->stream_index == i.stream) avcodec_send_packet(i.ctx, i.pkt);
+                av_packet_unref(i.pkt);
+            }
+        } else if (rc == AVERROR_EOF) {
+            i.convert(nullptr);  // vaciar el resampler
+            i.done = true;
+        } else {
+            return -1;
+        }
+    }
+}
+
+}  // namespace vibra

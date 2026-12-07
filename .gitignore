@@ -1,0 +1,11 @@
+_work/
+# build
+build/
+out/
+bin/
+obj/
+.vs/
+*.user
+CMakeUserPresets.json
+vcpkg_installed/
+
