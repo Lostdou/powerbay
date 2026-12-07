@@ -43,6 +43,7 @@ public sealed class WaveformControl : Control
     public override void Render(DrawingContext ctx)
     {
         var w = Bounds.Width; var h = Bounds.Height;
+        ctx.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));   // área clicable también entre las barras
         if (_kbd) ctx.DrawRectangle(null, new Pen(Brushes.White, 2), new RoundedRect(new Rect(1, 1, w - 2, h - 2), 10));
         var n = Math.Max(1, (int)(w / Pitch));
         var pk = Peaks;

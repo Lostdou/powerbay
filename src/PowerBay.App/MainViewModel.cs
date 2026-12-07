@@ -137,7 +137,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool Liked => NowRating >= 4;
     public bool Disliked => NowRating is > 0 and < 3;
     public string LikeGlyph => Liked ? "" : "";
-    public string DislikeGlyph => Disliked ? "" : "";
+    public string DislikeGlyph => "";   // el estado activo lo marca el círculo blanco
     partial void OnNowRatingChanged(int value) { foreach (var n in new[] { nameof(Liked), nameof(Disliked), nameof(LikeGlyph), nameof(DislikeGlyph) }) OnPropertyChanged(n); }
     private void Rate(int v)
     {
@@ -151,7 +151,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // ---- temporizador de sueño ----
     private DateTime? _sleepAt;
     private bool _sleepAtEnd;
-    private double _fadeBase = -1;
+    private double _fadeBase = -1, _lastPos, _lastDur;
     [ObservableProperty] private string _sleepText = "";
     public bool SleepActive => _sleepAt is not null || _sleepAtEnd;
     /// <summary>minutos &gt; 0: dentro de ese plazo; 0: al terminar la pista actual; &lt; 0: desactivar.</summary>
@@ -169,7 +169,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_sleepAt is { } at)
         {
             var left = at - DateTime.UtcNow;
-            if (left <= TimeSpan.Zero) { SetSleep(-1); Pause(); return; }
+            if (left <= TimeSpan.Zero) { Pause(); SetSleep(-1); return; }
             SleepText = TrackItem.Fmt(left);
             if (left < TimeSpan.FromSeconds(10) && _player is not null)   // baja el volumen en los últimos 10 s
             {
@@ -177,7 +177,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 _player.Volume = (float)(Volume * left.TotalSeconds / 10);
             }
         }
-        else if (_sleepAtEnd && _pc?.IsPlaying == true && DurationMs - PositionMs < 300) { SetSleep(-1); Pause(); }
+        else if (_sleepAtEnd && _pc?.IsPlaying == true && DurationMs - PositionMs < 300) { Pause(); SetSleep(-1); }
     }
     [ObservableProperty] private Bitmap? _cover;
     public byte[]? CoverBytes { get; private set; }
@@ -522,10 +522,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DurationText = TrackItem.Fmt(n.Duration);
         if (!Seeking) { PositionMs = n.Position.TotalMilliseconds; PositionText = TrackItem.Fmt(n.Position); }
         if (ShowLyrics) Lyrics.Tick(n.Position);
+        _lastPos = PositionMs; _lastDur = DurationMs;
     }
 
     private async void OnTrackChanged(TrackRow? t)
     {
+        // "Al terminar esta pista": si la pista cambió porque la anterior llegó a su fin (no por un salto manual), pausa.
+        if (_sleepAtEnd && t is not null && _lastDur > 1 && _lastDur - _lastPos < 2500) { Pause(); SetSleep(-1); }
         _nowId = t?.Id ?? 0;
         NowRating = t is null ? 0 : RatingOf(t);
         NowTitle = t?.Title ?? "Nada en reproducción";

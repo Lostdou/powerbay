@@ -106,7 +106,8 @@
     <Style Selector="Button.over:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#B0404040" /></Style>
 
     <Style Selector="Button.over.on"><Setter Property="Foreground" Value="Black" /></Style>
-    <Style Selector="Button.over.on /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#F2FFFFFF" /></Style>
+    <Style Selector="Button.over.on /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#F2FFFFFF" /><Setter Property="BorderBrush" Value="#E6101010" /><Setter Property="BorderThickness" Value="2" /><Setter Property="Foreground" Value="Black" /></Style>
+    <Style Selector="Button.over.on:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.over.on:pressed /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#FFFFFFFF" /><Setter Property="Foreground" Value="Black" /></Style>
 
     <!-- Botones de transporte: círculos negros -->
     <Style Selector="Button.transport">

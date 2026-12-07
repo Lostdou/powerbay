@@ -15,7 +15,7 @@ public sealed class TagEditorWindow : Window
     public TagEditorWindow(TrackRow t)
     {
         _path = t.Path;
-        Title = "Editar etiquetas"; Width = 460; SizeToContent = SizeToContent.Height; CanResize = false;
+        Title = "Editar etiquetas"; Width = 480; SizeToContent = SizeToContent.Height; CanResize = false;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         try
         {
@@ -25,7 +25,7 @@ public sealed class TagEditorWindow : Window
         }
         catch (Exception ex) { _msg.Text = "No se pudo leer: " + ex.Message; }
 
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("110,*"), RowSpacing = 8, Margin = new Thickness(16) };
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("140,*"), RowSpacing = 8, Margin = new Thickness(16) };
         string[] labels = ["Título", "Artista", "Álbum", "Artista del álbum", "Género", "Año", "Pista n.º"];
         TextBox[] boxes = [_title, _artist, _album, _albumArtist, _genre, _year, _track];
         for (var i = 0; i < labels.Length; i++)
