@@ -7,7 +7,7 @@
 #include <cstring>
 #include <vector>
 
-namespace vibra {
+namespace powerbay {
 
 class Ring {
 public:
@@ -45,4 +45,4 @@ private:
     std::atomic<uint64_t> r_{0}, w_{0};
 };
 
-}  // namespace vibra
+}  // namespace powerbay

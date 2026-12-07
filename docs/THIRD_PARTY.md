@@ -14,4 +14,4 @@ Todos enlazados dinámicamente (DLL junto al ejecutable); se pueden reemplazar p
 | Microsoft.Data.Sqlite (SQLite) | biblioteca | MIT / dominio público |
 | AutoEq (`data/autoeq`) | presets de ecualización | MIT (ver `data/autoeq/README.md`) |
 
-Los presets de `data/presets` son originales de este proyecto.
+Los presets de `data/presets/PowerBay - *.milk` son originales de este proyecto.

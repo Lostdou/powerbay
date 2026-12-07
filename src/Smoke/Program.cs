@@ -1,8 +1,8 @@
-using Vibra.Interop;
+using PowerBay.Interop;
 
 // Uso: Smoke                     -> verifica el puente (versión, bits)
 //      Smoke <archivo> [--test]  -> reproduce; con --test hace una prueba automática (volumen bajo, ~5 s)
-Console.WriteLine($"vibracore abi={Player.AbiVersion} version={Player.CoreVersion} native_bits={Player.NativeBits} managed_bits={IntPtr.Size * 8}");
+Console.WriteLine($"powerbaycore abi={Player.AbiVersion} version={Player.CoreVersion} native_bits={Player.NativeBits} managed_bits={IntPtr.Size * 8}");
 if (Player.NativeBits != IntPtr.Size * 8) return 1;
 if (args.Length == 0) return 0;
 
@@ -61,7 +61,7 @@ if (args.Contains("--test"))
         p.SetTone(true, 2f, -1f); p.SetLimiter(true, -0.5f); p.SetReplayGain(ReplayGainMode.Track, 0f, -6f, true); p.SetCrossfade(3000);
         Check(true, "setters DSP aceptados por el core");
     }
-    catch (VibraException ex) { Check(false, "setters DSP: " + ex.Message); }
+    catch (PowerBayException ex) { Check(false, "setters DSP: " + ex.Message); }
     // Salida: lista de dispositivos, estado y reabrir en compartido (no toca exclusivo: no robar el dispositivo)
     try
     {
@@ -75,7 +75,7 @@ if (args.Contains("--test"))
         var warn = p.SetOutput(-1, false, false, true);
         Check(p.Output.SampleRate > 0 && p.State != PlayerState.Playing, $"SetOutput compartido OK (estado={p.State}, {p.Output}){(warn is null ? "" : " (" + warn + ")")}");
     }
-    catch (VibraException ex) { Check(false, "salida: " + ex.Message); }
+    catch (PowerBayException ex) { Check(false, "salida: " + ex.Message); }
     Console.WriteLine(fail == 0 ? "M0 OK" : $"M0 FALLÓ ({fail})");
     return fail;
 }

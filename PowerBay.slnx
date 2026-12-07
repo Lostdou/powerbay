@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="src/Core.Interop/Core.Interop.csproj" />
+  <Project Path="src/Smoke/Smoke.csproj" />
+  <Project Path="src/PowerBay.Library/PowerBay.Library.csproj" />
+  <Project Path="src/PowerBay.Playback/PowerBay.Playback.csproj" />
+  <Project Path="tests/PowerBay.Library.Tests/PowerBay.Library.Tests.csproj" />
+  <Project Path="tests/PowerBay.Playback.Tests/PowerBay.Playback.Tests.csproj" />
+</Solution>

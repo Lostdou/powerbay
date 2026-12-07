@@ -10,24 +10,24 @@
 #include <vector>
 
 #include "../third_party/miniaudio.h"
-#include "vibra.h"
+#include "powerbay.h"
 
 using namespace std::chrono_literals;
 
 static void data_cb(ma_device* d, void* out, const void*, ma_uint32 frames) {
-    auto* p = static_cast<vibra_player*>(d->pUserData);
+    auto* p = static_cast<powerbay_player*>(d->pUserData);
     p->cb_count.fetch_add(1, std::memory_order_acq_rel);
     p->render_device(out, frames);
 }
 
-void vibra_player::render(float* o, uint32_t frames) {
+void powerbay_player::render(float* o, uint32_t frames) {
     if (hold.load(std::memory_order_acquire) || !playing.load(std::memory_order_acquire)) {
-        std::memset(o, 0, static_cast<size_t>(frames) * vibra::kChannels * sizeof(float));
+        std::memset(o, 0, static_cast<size_t>(frames) * powerbay::kChannels * sizeof(float));
         return;
     }
     const size_t n = ring.read(o, frames);
     if (n < frames) {
-        std::memset(o + n * vibra::kChannels, 0, (frames - n) * vibra::kChannels * sizeof(float));
+        std::memset(o + n * powerbay::kChannels, 0, (frames - n) * powerbay::kChannels * sizeof(float));
         if (n == 0 && eof.load(std::memory_order_acquire)) ended.store(true, std::memory_order_release);
     }
     consumed_total.fetch_add(n, std::memory_order_release);
@@ -40,11 +40,11 @@ void vibra_player::render(float* o, uint32_t frames) {
     tap_w.store(w, std::memory_order_release);
     const float g = volume.load(std::memory_order_relaxed);
     if (g != 1.0f)
-        for (size_t i = 0; i < n * vibra::kChannels; ++i) o[i] *= g;
+        for (size_t i = 0; i < n * powerbay::kChannels; ++i) o[i] *= g;
 }
 
 // Últimos 'frames' (<= kTap/2) que sonaron; lo que aún no existe se rellena con ceros al principio. Devuelve frames válidos.
-int vibra_player::pcm_tap(float* out, int frames) const {
+int powerbay_player::pcm_tap(float* out, int frames) const {
     if (frames <= 0 || static_cast<size_t>(frames) > kTap / 2) return 0;
     const uint64_t w = tap_w.load(std::memory_order_acquire);
     const int have = static_cast<int>(std::min<uint64_t>(w, static_cast<uint64_t>(frames)));
@@ -57,7 +57,7 @@ int vibra_player::pcm_tap(float* out, int frames) const {
     return have;
 }
 
-size_t vibra_player::tap_read_new(uint64_t& cursor, float* out, size_t max) const {
+size_t powerbay_player::tap_read_new(uint64_t& cursor, float* out, size_t max) const {
     const uint64_t w = tap_w.load(std::memory_order_acquire);
     if (w < cursor) cursor = w;                                  // el motor se reinició
     if (w - cursor > kTap / 2) cursor = w > max ? w - max : 0;   // nos quedamos atrás: descartar lo viejo
@@ -71,16 +71,16 @@ size_t vibra_player::tap_read_new(uint64_t& cursor, float* out, size_t max) cons
 }
 
 // Espectro en 'bands' bandas logarítmicas 20 Hz..20 kHz (o Nyquist), dBFS: un seno de plena escala marca 0 dB en su banda.
-int vibra_player::spectrum(float* db, int bands) const {
+int powerbay_player::spectrum(float* db, int bands) const {
     constexpr int N = 4096;
-    if (bands < 4 || bands > 256) return VIBRA_E_ARG;
+    if (bands < 4 || bands > 256) return POWERBAY_E_ARG;
     float re[N], im[N], buf[N * 2];
     pcm_tap(buf, N);
     for (int i = 0; i < N; ++i) {
         const float w = 0.5f - 0.5f * std::cos(2.0f * 3.14159265f * static_cast<float>(i) / (N - 1));   // Hann
         re[i] = 0.5f * (buf[i * 2] + buf[i * 2 + 1]) * w; im[i] = 0.f;
     }
-    vibra::fft(re, im, N);
+    powerbay::fft(re, im, N);
     const double sr = rate.load(), hi = std::min(20000.0, sr / 2.0), lo = 20.0, binhz = sr / N;
     for (int b = 0; b < bands; ++b) {
         const double f0 = lo * std::pow(hi / lo, static_cast<double>(b) / bands), f1 = lo * std::pow(hi / lo, static_cast<double>(b + 1) / bands);
@@ -101,7 +101,7 @@ static float rnd01(uint32_t& s) {   // xorshift32 -> [0,1)
 // float -> entero del dispositivo. Con dither TPDF de 1 LSB (decorrela el error de cuantización). Sin dither es exacto
 // para material de <= 24 bit sin procesar (x = k/2^(b-1) -> k).
 static void convert_out(const float* in, unsigned char* out, uint32_t frames, ma_format f, bool dither, uint32_t& rng) {
-    const size_t n = static_cast<size_t>(frames) * vibra::kChannels;
+    const size_t n = static_cast<size_t>(frames) * powerbay::kChannels;
     if (f == ma_format_s16) {
         auto* o = reinterpret_cast<int16_t*>(out);
         for (size_t i = 0; i < n; ++i) {
@@ -128,22 +128,22 @@ static void convert_out(const float* in, unsigned char* out, uint32_t frames, ma
 }
 
 // Expuesto para pruebas (fmt = ma_format).
-void vibra_convert_out(const float* in, unsigned char* out, uint32_t frames, int fmt, bool dither, uint32_t& rng) {
+void powerbay_convert_out(const float* in, unsigned char* out, uint32_t frames, int fmt, bool dither, uint32_t& rng) {
     convert_out(in, out, frames, static_cast<ma_format>(fmt), dither, rng);
 }
 
-void vibra_player::render_device(void* out, uint32_t frames) {
+void powerbay_player::render_device(void* out, uint32_t frames) {
     const auto f = static_cast<ma_format>(out_fmt.load(std::memory_order_relaxed));
     if (f == ma_format_f32 || f == ma_format_unknown || scratch.empty()) { render(static_cast<float*>(out), frames); return; }
     const size_t bps = f == ma_format_s16 ? 2 : f == ma_format_s24 ? 3 : 4;
-    const size_t cap = scratch.size() / vibra::kChannels;
+    const size_t cap = scratch.size() / powerbay::kChannels;
     auto* bytes = static_cast<unsigned char*>(out);
     for (uint32_t done = 0; done < frames;) {
         const uint32_t n = static_cast<uint32_t>(std::min<size_t>(frames - done, cap));
         render(scratch.data(), n);
         // Dither solo si la señal se modificó (DSP, volumen, remuestreo, ReplayGain); si no, salida exacta bit a bit.
         const bool modified = dsp.active() || volume.load(std::memory_order_relaxed) != 1.0f || !exact_path.load(std::memory_order_relaxed);
-        convert_out(scratch.data(), bytes + static_cast<size_t>(done) * vibra::kChannels * bps, n, f, ocfg.dither && modified, rng_state);
+        convert_out(scratch.data(), bytes + static_cast<size_t>(done) * powerbay::kChannels * bps, n, f, ocfg.dither && modified, rng_state);
         done += n;
     }
 }
@@ -151,7 +151,7 @@ void vibra_player::render_device(void* out, uint32_t frames) {
 // ---- dispositivo ----
 static int fmt_bits(ma_format f) { return f == ma_format_s16 ? 16 : f == ma_format_s24 ? 24 : f == ma_format_s32 ? 32 : f == ma_format_f32 ? 32 : 0; }
 
-int vibra_player::enumerate() {
+int powerbay_player::enumerate() {
     dev_names.clear(); dev_ids.clear();
     if (!ctx) return 0;
     ma_device_info* pb = nullptr; ma_uint32 pc = 0;
@@ -163,18 +163,18 @@ int vibra_player::enumerate() {
     return static_cast<int>(pc);
 }
 
-void vibra_player::uninit_device() {
+void powerbay_player::uninit_device() {
     if (!dev) return;
     ma_device_uninit(dev.get());
     dev.reset();
 }
 
-int vibra_player::target_rate_for(int native) const {
+int powerbay_player::target_rate_for(int native) const {
     // Seguir la tasa del archivo solo tiene sentido en exclusivo (el mezclador de Windows ya remuestrea) o sin dispositivo.
     return (ocfg.follow && (ocfg.exclusive || !dev) && native > 0) ? native : rate.load();
 }
 
-bool vibra_player::init_device(int want_rate, std::string& err) {
+bool powerbay_player::init_device(int want_rate, std::string& err) {
     uninit_device();
     const ma_device_id* id = nullptr;
     ma_device_id id_copy{};
@@ -186,7 +186,7 @@ bool vibra_player::init_device(int want_rate, std::string& err) {
     cfg.dataCallback = data_cb;
     cfg.pUserData = this;
     cfg.playback.pDeviceID = id;
-    cfg.playback.channels = vibra::kChannels;
+    cfg.playback.channels = powerbay::kChannels;
     cfg.performanceProfile = ma_performance_profile_conservative;
     ma_result r = MA_ERROR;
     if (ocfg.exclusive) {
@@ -221,13 +221,13 @@ opened:
     out_bits.store(fmt_bits(f));
     exclusive_on.store(dev->playback.shareMode == ma_share_mode_exclusive);
     rate.store(static_cast<int>(dev->sampleRate));
-    scratch.assign(static_cast<size_t>(16384) * vibra::kChannels, 0.f);
+    scratch.assign(static_cast<size_t>(16384) * powerbay::kChannels, 0.f);
     dsp.set_rate(static_cast<double>(dev->sampleRate));
     if (ma_device_start(dev.get()) != MA_SUCCESS) { uninit_device(); err = "no se pudo iniciar el dispositivo de salida"; return false; }
     return true;
 }
 
-vibra_player::vibra_player(bool with_device) {
+powerbay_player::powerbay_player(bool with_device) {
     if (!with_device) return;
     ctx.reset(new ma_context{});
     const ma_backend backends[] = {ma_backend_wasapi};
@@ -237,20 +237,20 @@ vibra_player::vibra_player(bool with_device) {
     if (!init_device(0, err)) { ma_context_uninit(ctx.get()); ctx.reset(); throw std::runtime_error(err); }
 }
 
-vibra_player::~vibra_player() {
+powerbay_player::~powerbay_player() {
     stop_decode_thread();
     uninit_device();
     if (ctx) ma_context_uninit(ctx.get());
 }
 
-void vibra_player::stop_decode_thread() {
+void powerbay_player::stop_decode_thread() {
     quit.store(true);
     if (th.joinable()) th.join();
     quit.store(false);
 }
 
 // Espera a que el callback corra de nuevo: tras esto, ya vio hold=true y no toca el ring. Sin dispositivo no hace falta.
-void vibra_player::wait_callback_ack() {
+void powerbay_player::wait_callback_ack() {
     if (!dev) return;
     const uint32_t c0 = cb_count.load(std::memory_order_acquire);
     const auto t0 = std::chrono::steady_clock::now();
@@ -258,12 +258,12 @@ void vibra_player::wait_callback_ack() {
         std::this_thread::sleep_for(1ms);
 }
 
-static VibraSeg make_seg(uint64_t start, int serial, int64_t base_ms, const vibra::Decoder& d, const char* path, int64_t rs, int64_t re, const RgInfo& rg) {
-    return VibraSeg{start, serial, base_ms, d.duration_ms(), path, rs, re, rg};
+static PowerBaySeg make_seg(uint64_t start, int serial, int64_t base_ms, const powerbay::Decoder& d, const char* path, int64_t rs, int64_t re, const RgInfo& rg) {
+    return PowerBaySeg{start, serial, base_ms, d.duration_ms(), path, rs, re, rg};
 }
 
 // Ganancia lineal de ReplayGain para una pista según el modo actual.
-float vibra_player::gain_for(const RgInfo& rg) const {
+float powerbay_player::gain_for(const RgInfo& rg) const {
     const int mode = rg_mode.load(std::memory_order_relaxed);
     if (mode == 0) return 1.0f;
     double db;
@@ -284,28 +284,28 @@ float vibra_player::gain_for(const RgInfo& rg) const {
 }
 
 // Quita segmentos que ya quedaron atrás (llamar con 'mu' tomado).
-void vibra_player::trim_segs() {
+void powerbay_player::trim_segs() {
     const uint64_t c = consumed_total.load(std::memory_order_acquire);
     while (segs.size() > 4 && segs[1].start <= c) segs.pop_front();
 }
 
-void vibra_player::decode_loop() {
-    std::vector<float> tmp(4096 * vibra::kChannels), tmpb(4096 * vibra::kChannels);
-    struct Fade { std::unique_ptr<vibra::Decoder> b; RgInfo rg; int64_t total = 0, done = 0; } fade;
+void powerbay_player::decode_loop() {
+    std::vector<float> tmp(4096 * powerbay::kChannels), tmpb(4096 * powerbay::kChannels);
+    struct Fade { std::unique_ptr<powerbay::Decoder> b; RgInfo rg; int64_t total = 0, done = 0; } fade;
     bool fading = false;
     constexpr double kHalfPi = 1.57079632679489661923;
 
     auto write_scaled = [&](float* buf, int n, float g) {
-        if (g != 1.0f) for (int i = 0; i < n * vibra::kChannels; ++i) buf[i] *= g;
+        if (g != 1.0f) for (int i = 0; i < n * powerbay::kChannels; ++i) buf[i] *= g;
         ring.write(buf, static_cast<size_t>(n));
         written_total.fetch_add(static_cast<uint64_t>(n), std::memory_order_release);
     };
 
     // Decoder::read puede devolver menos de lo pedido; el mezclador necesita bloques completos (salvo fin de pista).
-    auto read_full = [](vibra::Decoder& d, float* out, int n) {
+    auto read_full = [](powerbay::Decoder& d, float* out, int n) {
         int got = 0;
         while (got < n) {
-            const int r = d.read(out + got * vibra::kChannels, n - got);
+            const int r = d.read(out + got * powerbay::kChannels, n - got);
             if (r <= 0) break;
             got += r;
         }
@@ -318,10 +318,10 @@ void vibra_player::decode_loop() {
             if (seek_pending) {
                 seek_pending = false;
                 fading = false; fade.b.reset();
-                const VibraSeg tgt = seek_target;
+                const PowerBaySeg tgt = seek_target;
                 if (dec_serial != tgt.serial) {   // el decoder ya avanzó a otra pista: reabrir la que se oye
                     std::string e;
-                    if (auto nd = vibra::Decoder::open(tgt.path.c_str(), e, tgt.rstart, tgt.rend, rate.load())) {
+                    if (auto nd = powerbay::Decoder::open(tgt.path.c_str(), e, tgt.rstart, tgt.rend, rate.load())) {
                         dec = std::move(nd);
                         dec_serial = tgt.serial;
                         cur_rg = tgt.rg;
@@ -333,7 +333,7 @@ void vibra_player::decode_loop() {
                 written_total.store(0);
                 consumed_total.store(0);
                 segs.clear();
-                VibraSeg s = tgt; s.start = 0; s.base_ms = seek_ms_req;
+                PowerBaySeg s = tgt; s.start = 0; s.base_ms = seek_ms_req;
                 segs.push_back(s);
                 eof.store(false);
                 ended.store(false);
@@ -346,13 +346,13 @@ void vibra_player::decode_loop() {
             if (static_cast<int64_t>(ring.free_frames()) < n) { std::this_thread::sleep_for(5ms); continue; }
             const int na = read_full(*dec, tmp.data(), n);
             const int nb = read_full(*fade.b, tmpb.data(), n);
-            std::fill(tmp.begin() + na * vibra::kChannels, tmp.begin() + n * vibra::kChannels, 0.f);
-            std::fill(tmpb.begin() + nb * vibra::kChannels, tmpb.begin() + n * vibra::kChannels, 0.f);
+            std::fill(tmp.begin() + na * powerbay::kChannels, tmp.begin() + n * powerbay::kChannels, 0.f);
+            std::fill(tmpb.begin() + nb * powerbay::kChannels, tmpb.begin() + n * powerbay::kChannels, 0.f);
             const float ga = gain_for(cur_rg), gb = gain_for(fade.rg);
             for (int i = 0; i < n; ++i) {
                 const double t = (static_cast<double>(fade.done + i) + 0.5) / static_cast<double>(fade.total);
                 const float wa = static_cast<float>(std::cos(t * kHalfPi)) * ga, wb = static_cast<float>(std::sin(t * kHalfPi)) * gb;
-                for (int c = 0; c < vibra::kChannels; ++c) tmp[i * 2 + c] = tmp[i * 2 + c] * wa + tmpb[i * 2 + c] * wb;
+                for (int c = 0; c < powerbay::kChannels; ++c) tmp[i * 2 + c] = tmp[i * 2 + c] * wa + tmpb[i * 2 + c] * wb;
             }
             write_scaled(tmp.data(), n, 1.0f);
             fade.done += n;
@@ -399,7 +399,7 @@ void vibra_player::decode_loop() {
                         fade.rg = next_seg.rg;
                         fade.total = std::max<int64_t>(rem, 1);
                         fade.done = 0;
-                        VibraSeg s = make_seg(written_total.load() + static_cast<uint64_t>(fade.total / 2), next_serial,
+                        PowerBaySeg s = make_seg(written_total.load() + static_cast<uint64_t>(fade.total / 2), next_serial,
                                               fade.total / 2 * 1000 / rate.load(), *fade.b, next_seg.path.c_str(), next_seg.rstart, next_seg.rend, next_seg.rg);
                         segs.push_back(s);
                         trim_segs();
@@ -431,7 +431,7 @@ void vibra_player::decode_loop() {
 }
 
 // Con el hilo de decode parado y el consumidor en hold: instala 'nd' como decoder actual y arranca el hilo.
-void vibra_player::install(std::unique_ptr<vibra::Decoder> nd, int serial, const std::string& path, int64_t rs, int64_t re, const RgInfo& rg, int64_t base_ms) {
+void powerbay_player::install(std::unique_ptr<powerbay::Decoder> nd, int serial, const std::string& path, int64_t rs, int64_t re, const RgInfo& rg, int64_t base_ms) {
     {
         std::lock_guard lk(mu);
         dec = std::move(nd);
@@ -453,9 +453,9 @@ void vibra_player::install(std::unique_ptr<vibra::Decoder> nd, int serial, const
     th = std::thread([this] { decode_loop(); });
 }
 
-int vibra_player::open(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err) {
-    auto nd = vibra::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
-    if (!nd) return VIBRA_E_OPEN;
+int powerbay_player::open(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err) {
+    auto nd = powerbay::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
+    if (!nd) return POWERBAY_E_OPEN;
     playing.store(false);
     hold.store(true, std::memory_order_release);
     wait_callback_ack();
@@ -463,36 +463,36 @@ int vibra_player::open(const char* utf8_path, int64_t start_ms, int64_t end_ms, 
     if (const int target = target_rate_for(nd->native_rate()); target != rate.load()) {   // seguir la tasa del archivo
         if (dev) { std::string e2; if (!init_device(target, e2)) err = e2; else if (!e2.empty()) err = e2; }
         else { rate.store(target); dsp.set_rate(target); }
-        nd = vibra::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
-        if (!nd) return VIBRA_E_OPEN;
+        nd = powerbay::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
+        if (!nd) return POWERBAY_E_OPEN;
     }
     install(std::move(nd), ++serial_counter, utf8_path, start_ms, end_ms, rg, 0);
     return dec_serial;
 }
 
-int vibra_player::set_next(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err) {
-    if (!opened.load()) return VIBRA_E_ARG;
-    auto nd = vibra::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
-    if (!nd) return VIBRA_E_OPEN;
+int powerbay_player::set_next(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err) {
+    if (!opened.load()) return POWERBAY_E_ARG;
+    auto nd = powerbay::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
+    if (!nd) return POWERBAY_E_OPEN;
     if (target_rate_for(nd->native_rate()) != rate.load()) {   // otra tasa: hay que reconfigurar el dispositivo, no se puede encadenar sin hueco
         err = "la pista siguiente usa otra tasa de muestreo";
-        return VIBRA_E_RATE;
+        return POWERBAY_E_RATE;
     }
     std::lock_guard lk(mu);
     next_dec = std::move(nd);
     next_serial = ++serial_counter;
-    next_seg = VibraSeg{0, next_serial, 0, next_dec->duration_ms(), utf8_path, start_ms, end_ms, rg};
+    next_seg = PowerBaySeg{0, next_serial, 0, next_dec->duration_ms(), utf8_path, start_ms, end_ms, rg};
     return next_serial;
 }
 
 // Cambia dispositivo/modo/opciones y retoma la pista actual en la misma posición.
-int vibra_player::set_output(int index, bool exclusive, bool follow, bool dither, std::string& err) {
+int powerbay_player::set_output(int index, bool exclusive, bool follow, bool dither, std::string& err) {
     ocfg.index = index; ocfg.exclusive = exclusive; ocfg.follow = follow; ocfg.dither = dither;
-    if (!ctx) return VIBRA_OK;   // sin dispositivo: solo se guarda
+    if (!ctx) return POWERBAY_OK;   // sin dispositivo: solo se guarda
     const bool was_playing = playing.load();
     int serial = 0; int64_t pos = 0, dur = 0;
     const bool had = opened.load() && !ended.load() && position(serial, pos, dur);   // pista ya terminada: no se reabre
-    VibraSeg cur{};
+    PowerBaySeg cur{};
     if (had) {
         std::lock_guard lk(mu);
         const uint64_t c = consumed_total.load(std::memory_order_acquire);
@@ -505,28 +505,28 @@ int vibra_player::set_output(int index, bool exclusive, bool follow, bool dither
     wait_callback_ack();
     stop_decode_thread();
     int want = 0;
-    if (had && follow && exclusive) { std::string e; if (auto probe = vibra::Decoder::open(cur.path.c_str(), e, cur.rstart, cur.rend, rate.load())) want = probe->native_rate(); }
+    if (had && follow && exclusive) { std::string e; if (auto probe = powerbay::Decoder::open(cur.path.c_str(), e, cur.rstart, cur.rend, rate.load())) want = probe->native_rate(); }
     std::string e;
     enumerate();
-    if (!init_device(want, e)) { err = e; ocfg.exclusive = false; if (!init_device(0, e)) { err = e; return VIBRA_E_DEVICE; } }
+    if (!init_device(want, e)) { err = e; ocfg.exclusive = false; if (!init_device(0, e)) { err = e; return POWERBAY_E_DEVICE; } }
     if (!e.empty()) err = e;
     if (had) {
         std::string e2;
-        auto nd = vibra::Decoder::open(cur.path.c_str(), e2, cur.rstart, cur.rend, rate.load());
-        if (!nd) { err = e2; return VIBRA_E_OPEN; }
+        auto nd = powerbay::Decoder::open(cur.path.c_str(), e2, cur.rstart, cur.rend, rate.load());
+        if (!nd) { err = e2; return POWERBAY_E_OPEN; }
         nd->seek_ms(pos);
         install(std::move(nd), cur.serial, cur.path, cur.rstart, cur.rend, cur.rg, pos);
         playing.store(was_playing);
     }
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
 
-void vibra_player::clear_next() {
+void powerbay_player::clear_next() {
     std::lock_guard lk(mu);
     next_dec.reset();
 }
 
-bool vibra_player::position(int& serial, int64_t& pos_ms, int64_t& dur_ms) const {
+bool powerbay_player::position(int& serial, int64_t& pos_ms, int64_t& dur_ms) const {
     std::lock_guard lk(mu);
     if (segs.empty()) return false;
     const uint64_t c = consumed_total.load(std::memory_order_acquire);
@@ -539,10 +539,10 @@ bool vibra_player::position(int& serial, int64_t& pos_ms, int64_t& dur_ms) const
     return true;
 }
 
-int vibra_player::seek(int64_t ms) {
-    if (!opened.load()) return VIBRA_E_ARG;
+int powerbay_player::seek(int64_t ms) {
+    if (!opened.load()) return POWERBAY_E_ARG;
     int serial; int64_t pos, dur;
-    if (!position(serial, pos, dur)) return VIBRA_E_ARG;
+    if (!position(serial, pos, dur)) return POWERBAY_E_ARG;
     if (ms < 0) ms = 0;
     if (dur > 0 && ms > dur) ms = dur;
     hold.store(true, std::memory_order_release);
@@ -555,63 +555,63 @@ int vibra_player::seek(int64_t ms) {
     seek_target = segs[i];
     seek_ms_req = ms;
     seek_pending = true;   // el hilo de decode hace el seek y suelta hold
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
 
 // ---- API C ----
 extern "C" {
 
-static_assert(sizeof(vibra_band) == sizeof(vibra::Band), "vibra_band debe espejar vibra::Band");
-static_assert(VIBRA_MAX_BANDS == vibra::kMaxBands, "VIBRA_MAX_BANDS");
+static_assert(sizeof(powerbay_band) == sizeof(powerbay::Band), "powerbay_band debe espejar powerbay::Band");
+static_assert(POWERBAY_MAX_BANDS == powerbay::kMaxBands, "POWERBAY_MAX_BANDS");
 
-int vibra_set_eq(vibra_player* p, int enabled, float preamp_db, const vibra_band* bands, int n) {
-    if (!p || n < 0 || n > VIBRA_MAX_BANDS || (n > 0 && !bands)) return VIBRA_E_ARG;
+int powerbay_set_eq(powerbay_player* p, int enabled, float preamp_db, const powerbay_band* bands, int n) {
+    if (!p || n < 0 || n > POWERBAY_MAX_BANDS || (n > 0 && !bands)) return POWERBAY_E_ARG;
     std::lock_guard lk(p->pmu);
     p->params.eq_on = enabled != 0;
     p->params.preamp_db = preamp_db;
     p->params.nbands = n;
-    if (n) std::memcpy(p->params.bands, bands, sizeof(vibra_band) * static_cast<size_t>(n));
+    if (n) std::memcpy(p->params.bands, bands, sizeof(powerbay_band) * static_cast<size_t>(n));
     p->dsp.set(p->params);
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-int vibra_set_replaygain(vibra_player* p, int mode, float preamp_db, float fallback_db, int prevent_clip) {
-    if (!p || mode < 0 || mode > 2) return VIBRA_E_ARG;
+int powerbay_set_replaygain(powerbay_player* p, int mode, float preamp_db, float fallback_db, int prevent_clip) {
+    if (!p || mode < 0 || mode > 2) return POWERBAY_E_ARG;
     p->rg_mode.store(mode); p->rg_preamp.store(preamp_db); p->rg_fallback.store(fallback_db); p->rg_clip.store(prevent_clip != 0);
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-int vibra_output_count(vibra_player* p) { return p ? p->enumerate() : 0; }
-int vibra_output_name(vibra_player* p, int i, char* buf, int cap) {
-    if (!p || !buf || cap <= 0 || i < 0 || i >= static_cast<int>(p->dev_names.size())) return VIBRA_E_ARG;
+int powerbay_output_count(powerbay_player* p) { return p ? p->enumerate() : 0; }
+int powerbay_output_name(powerbay_player* p, int i, char* buf, int cap) {
+    if (!p || !buf || cap <= 0 || i < 0 || i >= static_cast<int>(p->dev_names.size())) return POWERBAY_E_ARG;
     std::snprintf(buf, static_cast<size_t>(cap), "%s", p->dev_names[static_cast<size_t>(i)].c_str());
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-int vibra_set_output(vibra_player* p, int index, int exclusive, int follow_rate, int dither) {
-    if (!p) return VIBRA_E_ARG;
+int powerbay_set_output(powerbay_player* p, int index, int exclusive, int follow_rate, int dither) {
+    if (!p) return POWERBAY_E_ARG;
     p->last_error.clear();
     try { return p->set_output(index, exclusive != 0, follow_rate != 0, dither != 0, p->last_error); }
-    catch (...) { return VIBRA_E_DEVICE; }
+    catch (...) { return POWERBAY_E_DEVICE; }
 }
-int vibra_output_state(const vibra_player* p, int* rate, int* bits, int* exclusive) {
-    if (!p || !rate || !bits || !exclusive) return VIBRA_E_ARG;
+int powerbay_output_state(const powerbay_player* p, int* rate, int* bits, int* exclusive) {
+    if (!p || !rate || !bits || !exclusive) return POWERBAY_E_ARG;
     *rate = p->rate.load(); *bits = p->out_bits.load(); *exclusive = p->exclusive_on.load() ? 1 : 0;
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-int vibra_waveform(const char* path, int64_t start_ms, int64_t end_ms, int buckets, float* out) {
-    if (!path || !out || buckets < 1 || buckets > 100000) return VIBRA_E_ARG;
+int powerbay_waveform(const char* path, int64_t start_ms, int64_t end_ms, int buckets, float* out) {
+    if (!path || !out || buckets < 1 || buckets > 100000) return POWERBAY_E_ARG;
     try {
         std::string err;
-        auto d = vibra::Decoder::open(path, err, start_ms, end_ms);
-        if (!d) return VIBRA_E_OPEN;
-        if (d->native_rate() != vibra::kRate) {   // evita remuestrear: solo importa la envolvente
+        auto d = powerbay::Decoder::open(path, err, start_ms, end_ms);
+        if (!d) return POWERBAY_E_OPEN;
+        if (d->native_rate() != powerbay::kRate) {   // evita remuestrear: solo importa la envolvente
             const int nr = d->native_rate();
-            d = vibra::Decoder::open(path, err, start_ms, end_ms, nr);
-            if (!d) return VIBRA_E_OPEN;
+            d = powerbay::Decoder::open(path, err, start_ms, end_ms, nr);
+            if (!d) return POWERBAY_E_OPEN;
         }
         const int rate = d->out_rate();
         const int64_t total = std::max<int64_t>(1, d->duration_ms() * rate / 1000);
         const int64_t per = std::max<int64_t>(1, (total + buckets - 1) / buckets);
         std::fill(out, out + buckets, 0.f);
-        std::vector<float> buf(4096 * vibra::kChannels);
+        std::vector<float> buf(4096 * powerbay::kChannels);
         int64_t at = 0;
         for (;;) {
             const int n = d->read(buf.data(), 4096);
@@ -623,94 +623,94 @@ int vibra_waveform(const char* path, int64_t start_ms, int64_t end_ms, int bucke
             }
         }
         return buckets;
-    } catch (...) { return VIBRA_E_OPEN; }
+    } catch (...) { return POWERBAY_E_OPEN; }
 }
-int vibra_pcm_tap(vibra_player* p, float* stereo, int frames) { return p && stereo ? p->pcm_tap(stereo, frames) : VIBRA_E_ARG; }
-int vibra_spectrum(vibra_player* p, float* db, int bands) { return p && db ? p->spectrum(db, bands) : VIBRA_E_ARG; }
-int vibra_set_crossfade(vibra_player* p, int ms) {
-    if (!p || ms < 0 || ms > 30000) return VIBRA_E_ARG;
+int powerbay_pcm_tap(powerbay_player* p, float* stereo, int frames) { return p && stereo ? p->pcm_tap(stereo, frames) : POWERBAY_E_ARG; }
+int powerbay_spectrum(powerbay_player* p, float* db, int bands) { return p && db ? p->spectrum(db, bands) : POWERBAY_E_ARG; }
+int powerbay_set_crossfade(powerbay_player* p, int ms) {
+    if (!p || ms < 0 || ms > 30000) return POWERBAY_E_ARG;
     p->xfade_ms.store(ms);
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-int vibra_set_tone(vibra_player* p, int enabled, float bass_db, float treble_db) {
-    if (!p) return VIBRA_E_ARG;
+int powerbay_set_tone(powerbay_player* p, int enabled, float bass_db, float treble_db) {
+    if (!p) return POWERBAY_E_ARG;
     std::lock_guard lk(p->pmu);
     p->params.tone_on = enabled != 0; p->params.bass_db = bass_db; p->params.treble_db = treble_db;
     p->dsp.set(p->params);
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-int vibra_set_limiter(vibra_player* p, int enabled, float ceiling_db) {
-    if (!p) return VIBRA_E_ARG;
+int powerbay_set_limiter(powerbay_player* p, int enabled, float ceiling_db) {
+    if (!p) return POWERBAY_E_ARG;
     std::lock_guard lk(p->pmu);
     p->params.limiter_on = enabled != 0; p->params.ceiling_db = ceiling_db;
     p->dsp.set(p->params);
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-int vibra_eq_response(float preamp_db, const vibra_band* bands, int n, int sample_rate, const float* freqs, int count, float* out_db) {
-    if (n < 0 || n > VIBRA_MAX_BANDS || (n > 0 && !bands) || sample_rate < 8000 || count < 0 || (count > 0 && (!freqs || !out_db))) return VIBRA_E_ARG;
-    vibra::eq_response(preamp_db, reinterpret_cast<const vibra::Band*>(bands), n, sample_rate, freqs, count, out_db);
-    return VIBRA_OK;
+int powerbay_eq_response(float preamp_db, const powerbay_band* bands, int n, int sample_rate, const float* freqs, int count, float* out_db) {
+    if (n < 0 || n > POWERBAY_MAX_BANDS || (n > 0 && !bands) || sample_rate < 8000 || count < 0 || (count > 0 && (!freqs || !out_db))) return POWERBAY_E_ARG;
+    powerbay::eq_response(preamp_db, reinterpret_cast<const powerbay::Band*>(bands), n, sample_rate, freqs, count, out_db);
+    return POWERBAY_OK;
 }
 
 
-int vibra_abi_version(void) { return VIBRA_ABI_VERSION; }
-int vibra_version(void) { return VIBRA_VER_MAJOR * 10000 + VIBRA_VER_MINOR * 100 + VIBRA_VER_PATCH; }
-int vibra_pointer_bits(void) { return static_cast<int>(sizeof(void*) * 8); }
+int powerbay_abi_version(void) { return POWERBAY_ABI_VERSION; }
+int powerbay_version(void) { return POWERBAY_VER_MAJOR * 10000 + POWERBAY_VER_MINOR * 100 + POWERBAY_VER_PATCH; }
+int powerbay_pointer_bits(void) { return static_cast<int>(sizeof(void*) * 8); }
 
-int vibra_player_create(vibra_player** out) {
-    if (!out) return VIBRA_E_ARG;
+int powerbay_player_create(powerbay_player** out) {
+    if (!out) return POWERBAY_E_ARG;
     try {
-        *out = new vibra_player(true);
-        return VIBRA_OK;
+        *out = new powerbay_player(true);
+        return POWERBAY_OK;
     } catch (...) {
         *out = nullptr;
-        return VIBRA_E_DEVICE;
+        return POWERBAY_E_DEVICE;
     }
 }
-void vibra_player_destroy(vibra_player* p) { delete p; }
+void powerbay_player_destroy(powerbay_player* p) { delete p; }
 
-static RgInfo to_rg(const vibra_rg* r) {
+static RgInfo to_rg(const powerbay_rg* r) {
     RgInfo o;
     if (r) { o.present = true; o.tg = r->track_gain_db; o.tp = r->track_peak; o.ag = r->album_gain_db; o.ap = r->album_peak; }
     return o;
 }
 
-int vibra_open(vibra_player* p, const char* utf8_path, int64_t start_ms, int64_t end_ms, const vibra_rg* rg) {
-    if (!p || !utf8_path) return VIBRA_E_ARG;
+int powerbay_open(powerbay_player* p, const char* utf8_path, int64_t start_ms, int64_t end_ms, const powerbay_rg* rg) {
+    if (!p || !utf8_path) return POWERBAY_E_ARG;
     try { return p->open(utf8_path, start_ms, end_ms, to_rg(rg), p->last_error); }
-    catch (...) { return VIBRA_E_DEVICE; }
+    catch (...) { return POWERBAY_E_DEVICE; }
 }
-int vibra_set_next(vibra_player* p, const char* utf8_path, int64_t start_ms, int64_t end_ms, const vibra_rg* rg) {
-    if (!p || !utf8_path) return VIBRA_E_ARG;
+int powerbay_set_next(powerbay_player* p, const char* utf8_path, int64_t start_ms, int64_t end_ms, const powerbay_rg* rg) {
+    if (!p || !utf8_path) return POWERBAY_E_ARG;
     try { return p->set_next(utf8_path, start_ms, end_ms, to_rg(rg), p->last_error); }
-    catch (...) { return VIBRA_E_DEVICE; }
+    catch (...) { return POWERBAY_E_DEVICE; }
 }
-void vibra_clear_next(vibra_player* p) { if (p) p->clear_next(); }
-int vibra_play(vibra_player* p) {
-    if (!p || !p->opened.load()) return VIBRA_E_ARG;
+void powerbay_clear_next(powerbay_player* p) { if (p) p->clear_next(); }
+int powerbay_play(powerbay_player* p) {
+    if (!p || !p->opened.load()) return POWERBAY_E_ARG;
     p->playing.store(true, std::memory_order_release);
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-int vibra_pause(vibra_player* p) {
-    if (!p) return VIBRA_E_ARG;
+int powerbay_pause(powerbay_player* p) {
+    if (!p) return POWERBAY_E_ARG;
     p->playing.store(false, std::memory_order_release);
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-int vibra_seek(vibra_player* p, int64_t ms) { return p ? p->seek(ms) : VIBRA_E_ARG; }
-int vibra_position(const vibra_player* p, int* serial, int64_t* pos_ms, int64_t* dur_ms) {
-    if (!p || !serial || !pos_ms || !dur_ms) return VIBRA_E_ARG;
-    return p->position(*serial, *pos_ms, *dur_ms) ? VIBRA_OK : VIBRA_E_ARG;
+int powerbay_seek(powerbay_player* p, int64_t ms) { return p ? p->seek(ms) : POWERBAY_E_ARG; }
+int powerbay_position(const powerbay_player* p, int* serial, int64_t* pos_ms, int64_t* dur_ms) {
+    if (!p || !serial || !pos_ms || !dur_ms) return POWERBAY_E_ARG;
+    return p->position(*serial, *pos_ms, *dur_ms) ? POWERBAY_OK : POWERBAY_E_ARG;
 }
-int vibra_state(const vibra_player* p) {
-    if (!p || !p->opened.load()) return VIBRA_STATE_IDLE;
-    if (p->ended.load()) return VIBRA_STATE_ENDED;
-    return p->playing.load() ? VIBRA_STATE_PLAYING : VIBRA_STATE_PAUSED;
+int powerbay_state(const powerbay_player* p) {
+    if (!p || !p->opened.load()) return POWERBAY_STATE_IDLE;
+    if (p->ended.load()) return POWERBAY_STATE_ENDED;
+    return p->playing.load() ? POWERBAY_STATE_PLAYING : POWERBAY_STATE_PAUSED;
 }
-int vibra_set_volume(vibra_player* p, float v) {
-    if (!p || v < 0.f || v > 2.f) return VIBRA_E_ARG;
+int powerbay_set_volume(powerbay_player* p, float v) {
+    if (!p || v < 0.f || v > 2.f) return POWERBAY_E_ARG;
     p->volume.store(v);
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
-const char* vibra_last_error(const vibra_player* p) { return p ? p->last_error.c_str() : ""; }
+const char* powerbay_last_error(const powerbay_player* p) { return p ? p->last_error.c_str() : ""; }
 
 }  // extern "C"

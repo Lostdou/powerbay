@@ -13,7 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Core.Interop\Core.Interop.csproj" />
-    <!-- vibracore.dll + DLLs de FFmpeg que vcpkg deja junto a ella -->
+    <!-- powerbaycore.dll + DLLs de FFmpeg que vcpkg deja junto a ella -->
     <None Include="$(CoreBuildDir)\*.dll" CopyToOutputDirectory="PreserveNewest" Link="%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>

@@ -1,10 +1,10 @@
 using System.Runtime.InteropServices;
 
-namespace Vibra.Interop;
+namespace PowerBay.Interop;
 
 public enum PlayerState { Idle = 0, Playing = 1, Paused = 2, Ended = 3 }
 
-public sealed class VibraException(string message, int code) : Exception(message)
+public sealed class PowerBayException(string message, int code) : Exception(message)
 {
     public int Code { get; } = code;
 }
@@ -20,7 +20,7 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
     public Player()
     {
         var rc = NativeCore.PlayerCreate(out _h);
-        if (rc != 0) throw new VibraException("No se pudo crear el reproductor (dispositivo de salida)", rc);
+        if (rc != 0) throw new PowerBayException("No se pudo crear el reproductor (dispositivo de salida)", rc);
     }
 
     public static int AbiVersion => NativeCore.AbiVersion();
@@ -85,7 +85,7 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
     {
         var peaks = new float[buckets];
         var rc = NativeCore.Waveform(path, Ms(start, 0), Ms(end, -1), buckets, peaks);
-        if (rc < 0) throw new VibraException($"Error al calcular la forma de onda (código {rc})", rc);
+        if (rc < 0) throw new PowerBayException($"Error al calcular la forma de onda (código {rc})", rc);
         return peaks;
     }
 
@@ -109,7 +109,7 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
     {
         var rc = NativeCore.SetOutput(H, device, exclusive ? 1 : 0, followFileRate ? 1 : 0, dither ? 1 : 0);
         var msg = Marshal.PtrToStringUTF8(NativeCore.LastError(H));
-        if (rc != 0) throw new VibraException($"Error al cambiar la salida: {msg} (código {rc})", rc);
+        if (rc != 0) throw new PowerBayException($"Error al cambiar la salida: {msg} (código {rc})", rc);
         return string.IsNullOrEmpty(msg) ? null : msg;
     }
 
@@ -128,7 +128,7 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
         for (var i = 0; i < n; i++) nb[i] = new() { Type = (int)bands[i].Type, Freq = bands[i].Freq, Q = bands[i].Q, GainDb = bands[i].GainDb };
         var res = new float[freqs.Length];
         var rc = NativeCore.EqResponse(preampDb, nb, n, sampleRate, freqs, freqs.Length, res);
-        if (rc != 0) throw new VibraException("Error al calcular la respuesta del EQ", rc);
+        if (rc != 0) throw new PowerBayException("Error al calcular la respuesta del EQ", rc);
         return res;
     }
 
@@ -145,7 +145,7 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
     {
         if (rc == 0) return;
         var err = Marshal.PtrToStringUTF8(NativeCore.LastError(H));
-        throw new VibraException($"Error al {what}: {err} (código {rc})", rc);
+        throw new PowerBayException($"Error al {what}: {err} (código {rc})", rc);
     }
 
     public void Dispose()

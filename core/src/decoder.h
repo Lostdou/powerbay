@@ -4,7 +4,7 @@
 #include <memory>
 #include <string>
 
-namespace vibra {
+namespace powerbay {
 
 constexpr int kRate = 48000;   // ponytail: tasa fija en M0; F5 sigue la tasa del archivo (bit-perfect)
 constexpr int kChannels = 2;
@@ -33,4 +33,4 @@ private:
     std::unique_ptr<Impl> p_;
 };
 
-}  // namespace vibra
+}  // namespace powerbay

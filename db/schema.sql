@@ -1,4 +1,4 @@
--- Vibra: esquema SQLite de la biblioteca (un solo usuario, local).
+-- PowerBay: esquema SQLite de la biblioteca (un solo usuario, local).
 -- Tiempos: epoch en milisegundos UTC (INTEGER). Rutas: UTF-8, tal como las devuelve el SO.
 -- La app .NET es dueña de la BD; el core C++ no la toca.
 PRAGMA foreign_keys = ON;
@@ -138,6 +138,6 @@ CREATE TABLE settings (                  -- clave/valor; claves = nombres de set
 
 CREATE TABLE art_cache (
   hash   TEXT PRIMARY KEY,              -- sha256 de los bytes
-  path   TEXT NOT NULL,                 -- archivo en %LOCALAPPDATA%\Vibra\art\
+  path   TEXT NOT NULL,                 -- archivo en %LOCALAPPDATA%\PowerBay\art\
   width  INTEGER, height INTEGER
 );

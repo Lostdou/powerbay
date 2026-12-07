@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace vibra {
+namespace powerbay {
 
 enum BandType : int { kPeak = 0, kLowShelf = 1, kHighShelf = 2 };
 constexpr int kMaxBands = 32;
@@ -69,4 +69,4 @@ private:
     double msum_ = 0, gprev_ = 1.0, rel_ = 0;
 };
 
-}  // namespace vibra
+}  // namespace powerbay

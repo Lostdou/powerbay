@@ -13,7 +13,7 @@ extern "C" {
 #include <libswresample/swresample.h>
 }
 
-namespace vibra {
+namespace powerbay {
 
 struct Decoder::Impl {
     AVFormatContext* fmt = nullptr;
@@ -228,4 +228,4 @@ int Decoder::read(float* out, int max_frames) {
     }
 }
 
-}  // namespace vibra
+}  // namespace powerbay

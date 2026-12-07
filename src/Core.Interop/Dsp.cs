@@ -1,4 +1,4 @@
-namespace Vibra.Interop;
+namespace PowerBay.Interop;
 
 public enum BandType { Peak = 0, LowShelf = 1, HighShelf = 2 }
 public enum ReplayGainMode { Off = 0, Track = 1, Album = 2 }

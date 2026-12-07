@@ -5,7 +5,7 @@
 #include <complex>
 #include <cstring>
 
-namespace vibra {
+namespace powerbay {
 
 static constexpr double kPi = 3.14159265358979323846;
 
@@ -185,4 +185,4 @@ void Dsp::process(float* io, size_t frames) {
     }
 }
 
-}  // namespace vibra
+}  // namespace powerbay

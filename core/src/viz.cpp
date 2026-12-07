@@ -18,10 +18,10 @@
 #include <projectM-4/projectM.h>
 
 #include "player.h"
-#include "vibra.h"
+#include "powerbay.h"
 
-struct vibra_viz {
-    vibra_player* player = nullptr;
+struct powerbay_viz {
+    powerbay_player* player = nullptr;
     HWND hwnd = nullptr;
     HDC dc = nullptr;
     std::string dir;
@@ -49,7 +49,7 @@ bool register_class() {
         wc.lpfnWndProc = viz_proc;
         wc.hInstance = GetModuleHandleW(nullptr);
         wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));
-        wc.lpszClassName = L"VibraVizWindow";
+        wc.lpszClassName = L"PowerBayVizWindow";
         return RegisterClassExW(&wc) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
     }();
     return ok;
@@ -63,7 +63,7 @@ std::string base_name(const char* path) {
     return s;
 }
 
-void set_name(vibra_viz* v, unsigned int index) {
+void set_name(powerbay_viz* v, unsigned int index) {
     if (char* it = projectm_playlist_item(v->pl, index)) {
         std::lock_guard lk(v->mu);
         v->name = base_name(it);
@@ -72,9 +72,9 @@ void set_name(vibra_viz* v, unsigned int index) {
 }
 
 // projectM pide cambio de preset al cumplirse la duración y el playlist lo atiende solo; aquí solo se actualiza el nombre mostrado.
-void on_switched(bool, unsigned int index, void* user) { set_name(static_cast<vibra_viz*>(user), index); }
+void on_switched(bool, unsigned int index, void* user) { set_name(static_cast<powerbay_viz*>(user), index); }
 
-void render_thread(vibra_viz* v) {
+void render_thread(powerbay_viz* v) {
     HGLRC rc = wglCreateContext(v->dc);
     if (!rc || !wglMakeCurrent(v->dc, rc)) {
         std::lock_guard lk(v->mu);
@@ -97,11 +97,21 @@ void render_thread(vibra_viz* v) {
     v->pl = pl;
     projectm_set_fps(pm, 60);
     projectm_set_soft_cut_duration(pm, 2.5);
+    std::vector<std::string> tex;   // texturas: cada carpeta de presets y su subcarpeta "textures"
     for (size_t s = 0; s < v->dir.size();) {   // varias carpetas separadas por ';'
         size_t e = v->dir.find(';', s);
         if (e == std::string::npos) e = v->dir.size();
-        if (e > s) projectm_playlist_add_path(pl, v->dir.substr(s, e - s).c_str(), true, false);
+        if (e > s) {
+            const std::string d = v->dir.substr(s, e - s);
+            projectm_playlist_add_path(pl, d.c_str(), true, false);
+            tex.push_back(d); tex.push_back(d + "\\textures");
+        }
         s = e + 1;
+    }
+    if (!tex.empty()) {
+        std::vector<const char*> tp;
+        for (auto& t : tex) tp.push_back(t.c_str());
+        projectm_set_texture_search_paths(pm, tp.data(), tp.size());
     }
     v->count = static_cast<int>(projectm_playlist_size(pl));
     projectm_playlist_set_preset_switched_event_callback(pl, on_switched, v);
@@ -147,17 +157,17 @@ void render_thread(vibra_viz* v) {
 
 extern "C" {
 
-int vibra_viz_create(vibra_player* p, void* parent, int w, int h, const char* preset_dir, vibra_viz** out) {
-    if (!p || !parent || !out) return VIBRA_E_ARG;
+int powerbay_viz_create(powerbay_player* p, void* parent, int w, int h, const char* preset_dir, powerbay_viz** out) {
+    if (!p || !parent || !out) return POWERBAY_E_ARG;
     *out = nullptr;
     p->last_error.clear();
-    if (!register_class()) { p->last_error = "no se pudo registrar la ventana del visualizador"; return VIBRA_E_DEVICE; }
-    auto v = std::make_unique<vibra_viz>();
+    if (!register_class()) { p->last_error = "no se pudo registrar la ventana del visualizador"; return POWERBAY_E_DEVICE; }
+    auto v = std::make_unique<powerbay_viz>();
     v->player = p;
     if (preset_dir) v->dir = preset_dir;
-    v->hwnd = CreateWindowExW(0, L"VibraVizWindow", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, w > 0 ? w : 16, h > 0 ? h : 16,
+    v->hwnd = CreateWindowExW(0, L"PowerBayVizWindow", L"", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, w > 0 ? w : 16, h > 0 ? h : 16,
                               static_cast<HWND>(parent), nullptr, GetModuleHandleW(nullptr), nullptr);
-    if (!v->hwnd) { p->last_error = "no se pudo crear la ventana del visualizador"; return VIBRA_E_DEVICE; }
+    if (!v->hwnd) { p->last_error = "no se pudo crear la ventana del visualizador"; return POWERBAY_E_DEVICE; }
     v->dc = GetDC(v->hwnd);
     PIXELFORMATDESCRIPTOR pfd{};
     pfd.nSize = sizeof pfd; pfd.nVersion = 1;
@@ -167,22 +177,22 @@ int vibra_viz_create(vibra_player* p, void* parent, int w, int h, const char* pr
     if (!fmt || !SetPixelFormat(v->dc, fmt, &pfd)) {
         p->last_error = "formato de pixel OpenGL no disponible";
         DestroyWindow(v->hwnd);
-        return VIBRA_E_DEVICE;
+        return POWERBAY_E_DEVICE;
     }
-    vibra_viz* raw = v.get();
+    powerbay_viz* raw = v.get();
     raw->th = std::thread(render_thread, raw);
     while (!raw->ready.load()) std::this_thread::sleep_for(std::chrono::milliseconds(2));   // la inicialización GL es corta
     if (raw->failed.load()) {
         raw->th.join();
         { std::lock_guard lk(raw->mu); p->last_error = raw->error; }
         DestroyWindow(raw->hwnd);
-        return VIBRA_E_DEVICE;
+        return POWERBAY_E_DEVICE;
     }
     *out = v.release();
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
 
-void vibra_viz_destroy(vibra_viz* v) {
+void powerbay_viz_destroy(powerbay_viz* v) {
     if (!v) return;
     v->quit.store(true, std::memory_order_release);
     if (v->th.joinable()) v->th.join();
@@ -190,29 +200,29 @@ void vibra_viz_destroy(vibra_viz* v) {
     delete v;
 }
 
-void* vibra_viz_hwnd(const vibra_viz* v) { return v ? v->hwnd : nullptr; }
+void* powerbay_viz_hwnd(const powerbay_viz* v) { return v ? v->hwnd : nullptr; }
 
-int vibra_viz_step(vibra_viz* v, int dir, int hard_cut) {
-    if (!v || dir == 0) return VIBRA_E_ARG;
+int powerbay_viz_step(powerbay_viz* v, int dir, int hard_cut) {
+    if (!v || dir == 0) return POWERBAY_E_ARG;
     v->hard_req = hard_cut != 0;
     v->step_req = dir > 0 ? 1 : -1;
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
 
-int vibra_viz_set_options(vibra_viz* v, int auto_change_s, int shuffle) {
-    if (!v || auto_change_s < 0) return VIBRA_E_ARG;
+int powerbay_viz_set_options(powerbay_viz* v, int auto_change_s, int shuffle) {
+    if (!v || auto_change_s < 0) return POWERBAY_E_ARG;
     v->auto_s = auto_change_s; v->shuffle = shuffle != 0; v->opts_dirty = true;
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
 
-int vibra_viz_preset_name(vibra_viz* v, char* buf, int cap) {
-    if (!v || !buf || cap <= 0) return VIBRA_E_ARG;
+int powerbay_viz_preset_name(powerbay_viz* v, char* buf, int cap) {
+    if (!v || !buf || cap <= 0) return POWERBAY_E_ARG;
     std::lock_guard lk(v->mu);
     std::snprintf(buf, static_cast<size_t>(cap), "%s", v->name.c_str());
-    return VIBRA_OK;
+    return POWERBAY_OK;
 }
 
-int vibra_viz_preset_count(const vibra_viz* v) { return v ? v->count.load() : 0; }
+int powerbay_viz_preset_count(const powerbay_viz* v) { return v ? v->count.load() : 0; }
 
 }  // extern "C"
 

@@ -1,6 +1,6 @@
 # Presets del visualizador
 
-Presets MilkDrop escritos para Vibra (formato `.milk` público; contenido propio, misma licencia que el proyecto).
+- `PowerBay - *.milk` (raíz): presets propios, misma licencia que el proyecto.
+- Podés agregar tus propios `.milk` (y texturas en `textures/`) en esta carpeta o en `%APPDATA%\PowerBay\presets`.
 
-El visualizador recorre esta carpeta recursivamente y también la carpeta de usuario `%APPDATA%\Vibra\presets`:
-cualquier colección `.milk` compatible con projectM que copies ahí aparece automáticamente.
+El visualizador recorre esta carpeta recursivamente y también `%APPDATA%\PowerBay\presets`; las texturas se buscan en cada carpeta y en su subcarpeta `textures`.

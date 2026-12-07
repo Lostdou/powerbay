@@ -15,12 +15,12 @@
 #include "dsp.h"
 #include "player.h"
 #include "ring.h"
-#include "vibra.h"
+#include "powerbay.h"
 
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); return 1; } } while (0)
 
 static int test_ring() {
-    vibra::Ring r(8);
+    powerbay::Ring r(8);
     float in[24], out[24];
     for (int i = 0; i < 24; ++i) in[i] = static_cast<float>(i);
     CHECK(r.write(in, 12) == 8);          // capacidad 8 frames
@@ -32,7 +32,7 @@ static int test_ring() {
 
 static int test_decode(const char* path) {
     std::string err;
-    auto d = vibra::Decoder::open(path, err);
+    auto d = powerbay::Decoder::open(path, err);
     CHECK(d != nullptr);
     const int64_t dur = d->duration_ms();
     CHECK(dur > 1000);
@@ -47,7 +47,7 @@ static int test_decode(const char* path) {
         frames += n;
         for (int i = 0; i < n * 2; ++i) peak = std::fmax(peak, std::fabs(buf[i]));
     }
-    const double decoded_ms = frames * 1000.0 / vibra::kRate;
+    const double decoded_ms = frames * 1000.0 / powerbay::kRate;
     std::printf("decode: dur=%lld ms, decoded=%.0f ms, peak=%.3f\n", (long long)dur, decoded_ms, peak);
     CHECK(std::fabs(decoded_ms - dur) < dur * 0.01 + 50);  // dentro de 1%
     CHECK(peak > 0.01f && peak <= 1.0001f);
@@ -62,23 +62,23 @@ static int test_decode(const char* path) {
         if (n == 0) break;
         rest += n;
     }
-    const double rest_ms = rest * 1000.0 / vibra::kRate;
+    const double rest_ms = rest * 1000.0 / powerbay::kRate;
     std::printf("seek: T=%lld, resto=%.1f ms, esperado=%lld ms\n", (long long)T, rest_ms, (long long)(dur - T));
     CHECK(std::fabs(rest_ms - (dur - T)) < 15.0);
     return 0;
 }
 
 // Renderiza el motor sin dispositivo hasta que termina; devuelve el PCM y los serials vistos en cada bloque.
-static bool render_all(vibra_player& p, std::vector<float>& pcm, std::vector<int>& serials, std::vector<uint64_t>* at = nullptr) {
+static bool render_all(powerbay_player& p, std::vector<float>& pcm, std::vector<int>& serials, std::vector<uint64_t>* at = nullptr) {
     p.playing.store(true);
     const auto t0 = std::chrono::steady_clock::now();
-    std::vector<float> blk(512 * vibra::kChannels);
+    std::vector<float> blk(512 * powerbay::kChannels);
     while (!p.ended.load()) {
         if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(30)) return false;
         const uint64_t before = p.consumed_total.load();
         p.render(blk.data(), 512);
         const size_t n = static_cast<size_t>(p.consumed_total.load() - before);
-        pcm.insert(pcm.end(), blk.begin(), blk.begin() + n * vibra::kChannels);
+        pcm.insert(pcm.end(), blk.begin(), blk.begin() + n * powerbay::kChannels);
         int s; int64_t pos, dur;
         if (n && p.position(s, pos, dur) && (serials.empty() || serials.back() != s)) { serials.push_back(s); if (at) at->push_back(p.consumed_total.load()); }
         if (!n) std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -99,10 +99,10 @@ static bool write_wav48(const std::string& path, const std::vector<float>& pcm, 
     return std::fclose(f) == 0;
 }
 
-static std::vector<float> decode_all(const std::string& path, int64_t start_ms = 0, int64_t end_ms = -1, int out_rate = vibra::kRate) {
+static std::vector<float> decode_all(const std::string& path, int64_t start_ms = 0, int64_t end_ms = -1, int out_rate = powerbay::kRate) {
     std::string err;
     std::vector<float> out, tmp(4096 * 2);
-    auto d = vibra::Decoder::open(path.c_str(), err, start_ms, end_ms, out_rate);
+    auto d = powerbay::Decoder::open(path.c_str(), err, start_ms, end_ms, out_rate);
     if (!d) return out;
     for (int n; (n = d->read(tmp.data(), 4096)) > 0;) out.insert(out.end(), tmp.begin(), tmp.begin() + n * 2);
     return out;
@@ -110,15 +110,15 @@ static std::vector<float> decode_all(const std::string& path, int64_t start_ms =
 
 // Gapless: dos tramos consecutivos del mismo archivo deben sonar igual que un solo decode, sin huecos.
 static int test_gapless(const char* src) {
-    const std::string wav = (std::filesystem::temp_directory_path() / "vibra_gapless_test.wav").string();
+    const std::string wav = (std::filesystem::temp_directory_path() / "powerbay_gapless_test.wav").string();
     CHECK(write_wav48(wav, decode_all(src)));
     const std::vector<float> full = decode_all(wav);
     CHECK(full.size() > 48000 * 2 * 2);
-    const int64_t dur = static_cast<int64_t>(full.size() / 2 * 1000 / vibra::kRate);
+    const int64_t dur = static_cast<int64_t>(full.size() / 2 * 1000 / powerbay::kRate);
     const int64_t T = (dur / 2) / 10 * 10;
 
     std::string err;
-    vibra_player p(false);
+    powerbay_player p(false);
     const int s1 = p.open(wav.c_str(), 0, T, RgInfo{}, err);
     CHECK(s1 > 0);
     const int s2 = p.set_next(wav.c_str(), T, -1, RgInfo{}, err);
@@ -143,7 +143,7 @@ static int test_gapless(const char* src) {
 // ---- DSP ----
 static std::vector<float> sine(double f, size_t frames, double amp = 0.5) {
     std::vector<float> v(frames * 2);
-    for (size_t i = 0; i < frames; ++i) v[i * 2] = v[i * 2 + 1] = static_cast<float>(amp * std::sin(2 * 3.14159265358979323846 * f * i / vibra::kRate));
+    for (size_t i = 0; i < frames; ++i) v[i * 2] = v[i * 2 + 1] = static_cast<float>(amp * std::sin(2 * 3.14159265358979323846 * f * i / powerbay::kRate));
     return v;
 }
 static double rms_db(const std::vector<float>& v, size_t from, size_t to) {   // canal izquierdo
@@ -152,7 +152,7 @@ static double rms_db(const std::vector<float>& v, size_t from, size_t to) {   //
 }
 
 static int test_eq_response() {
-    using namespace vibra;
+    using namespace powerbay;
     const float f1k = 1000.f, f20 = 20.f, f20k = 20000.f, f100 = 100.f;
     float out;
     Band peak{kPeak, 1000.f, 1.f, 6.f};
@@ -183,7 +183,7 @@ static int test_eq_response() {
 }
 
 static int test_eq_time_domain() {
-    using namespace vibra;
+    using namespace powerbay;
     // El filtro real (biquad en el hilo de audio) debe coincidir con la respuesta calculada: ±0.1 dB.
     DspParams p; p.eq_on = true; p.preamp_db = -2.f; p.nbands = 3;
     p.bands[0] = {kLowShelf, 120.f, 0.707f, 5.f};
@@ -209,7 +209,7 @@ static int test_eq_time_domain() {
 }
 
 static int test_limiter() {
-    using namespace vibra;
+    using namespace powerbay;
     DspParams p; p.limiter_on = true; p.ceiling_db = -1.f;
     const double ceil = std::pow(10.0, -1.0 / 20);
     Dsp dsp(kRate); dsp.set(p);
@@ -231,7 +231,7 @@ static int test_limiter() {
 }
 
 static int test_dsp_param_race() {   // set() desde otro hilo mientras se procesa: sin crash y salida finita
-    using namespace vibra;
+    using namespace powerbay;
     Dsp dsp(kRate);
     std::atomic<bool> stop{false};
     std::thread w([&] { int i = 0; while (!stop) { DspParams p; p.eq_on = true; p.nbands = 1 + i % 8; for (int b = 0; b < p.nbands; ++b) p.bands[b] = {kPeak, 100.f * (b + 1), 1.f, float(i % 7) - 3.f}; p.limiter_on = i % 2; dsp.set(p); ++i; } });
@@ -249,18 +249,18 @@ static int test_dsp_param_race() {   // set() desde otro hilo mientras se proces
 // ---- ReplayGain y crossfade (archivos WAV sintéticos de valor constante) ----
 static std::string const_wav(const char* name, float v, double seconds) {
     const std::string path = (std::filesystem::temp_directory_path() / name).string();
-    std::vector<float> pcm(static_cast<size_t>(seconds * vibra::kRate) * 2, v);
+    std::vector<float> pcm(static_cast<size_t>(seconds * powerbay::kRate) * 2, v);
     write_wav48(path, pcm);
     return path;
 }
 
 static int test_replaygain() {
     std::string err;
-    const std::string f = const_wav("vibra_rg_test.wav", 0.5f, 1.0);
-    auto run = [&](int mode, float pre, float fb, bool clip, const vibra_rg* rg, std::vector<float>& out) {
-        vibra_player p(false);
+    const std::string f = const_wav("powerbay_rg_test.wav", 0.5f, 1.0);
+    auto run = [&](int mode, float pre, float fb, bool clip, const powerbay_rg* rg, std::vector<float>& out) {
+        powerbay_player p(false);
         out.clear();
-        vibra_set_replaygain(&p, mode, pre, fb, clip);
+        powerbay_set_replaygain(&p, mode, pre, fb, clip);
         RgInfo info; if (rg) { info.present = true; info.tg = rg->track_gain_db; info.tp = rg->track_peak; info.ag = rg->album_gain_db; info.ap = rg->album_peak; }
         if (p.open(f.c_str(), 0, -1, info, err) <= 0) return false;
         std::vector<int> s;
@@ -268,15 +268,15 @@ static int test_replaygain() {
     };
     const float nan = std::nanf("");
     std::vector<float> o;
-    vibra_rg r{-6.0206f, 0.5f, -12.0412f, 0.5f};
+    powerbay_rg r{-6.0206f, 0.5f, -12.0412f, 0.5f};
     CHECK(run(0, 0, 0, true, &r, o) && std::fabs(o[1000] - 0.5f) < 1e-6f);           // apagado: intacto
     CHECK(run(1, 0, 0, true, &r, o) && std::fabs(o[1000] - 0.25f) < 1e-4f);          // pista: -6 dB
     CHECK(run(2, 0, 0, true, &r, o) && std::fabs(o[1000] - 0.125f) < 1e-4f);         // álbum: -12 dB
     CHECK(run(1, 3.0103f, 0, true, &r, o) && std::fabs(o[1000] - 0.3535f) < 1e-3f);  // preamp +3 dB sobre la etiqueta
-    vibra_rg noalb{-6.0206f, 0.5f, nan, nan};
+    powerbay_rg noalb{-6.0206f, 0.5f, nan, nan};
     CHECK(run(2, 0, 0, true, &noalb, o) && std::fabs(o[1000] - 0.25f) < 1e-4f);      // álbum sin dato cae a pista
     CHECK(run(1, 0, -6.0206f, true, nullptr, o) && std::fabs(o[1000] - 0.25f) < 1e-4f);  // sin etiquetas: ganancia por defecto
-    vibra_rg hot{12.f, 0.5f, nan, nan};
+    powerbay_rg hot{12.f, 0.5f, nan, nan};
     CHECK(run(1, 0, 0, true, &hot, o) && std::fabs(o[1000] - 1.0f) < 1e-4f);         // prevent_clip: pico*ganancia <= 1
     CHECK(run(1, 0, 0, false, &hot, o) && o[1000] > 1.9f);                           // sin prevención: pasa de 1 (lo para el limiter)
     std::puts("replaygain: ok (pista/álbum/preamp/sin etiqueta/prevent_clip)");
@@ -286,9 +286,9 @@ static int test_replaygain() {
 
 static int test_crossfade() {
     std::string err;
-    const std::string a = const_wav("vibra_xf_a.wav", 0.4f, 6.0), b = const_wav("vibra_xf_b.wav", 0.2f, 6.0);
-    vibra_player p(false);
-    vibra_set_crossfade(&p, 2000);
+    const std::string a = const_wav("powerbay_xf_a.wav", 0.4f, 6.0), b = const_wav("powerbay_xf_b.wav", 0.2f, 6.0);
+    powerbay_player p(false);
+    powerbay_set_crossfade(&p, 2000);
     const int s1 = p.open(a.c_str(), 0, -1, RgInfo{}, err);
     const int s2 = p.set_next(b.c_str(), 0, -1, RgInfo{}, err);
     CHECK(s1 > 0 && s2 > s1);
@@ -314,7 +314,7 @@ static int test_crossfade() {
 // ---- Remuestreo (soxr) ----
 static int test_resampler() {
     std::string err;
-    const std::string wav = (std::filesystem::temp_directory_path() / "vibra_rs_test.wav").string();
+    const std::string wav = (std::filesystem::temp_directory_path() / "powerbay_rs_test.wav").string();
     constexpr int kIn = 44100;
     // 1) Alineación: un impulso en la muestra 10000 (44.1 kHz) debe caer en 10000*48000/44100 = 10884.35 (±1.5 frames).
     {
@@ -374,10 +374,10 @@ static int test_output() {
         while (in.size() % 2) { in.push_back(0.f); ks.push_back(0); }
         std::vector<int16_t> o16(in.size());
         uint32_t rng = 1;
-        vibra_convert_out(in.data(), reinterpret_cast<unsigned char*>(o16.data()), static_cast<uint32_t>(in.size() / 2), 2 /*ma_format_s16*/, false, rng);
+        powerbay_convert_out(in.data(), reinterpret_cast<unsigned char*>(o16.data()), static_cast<uint32_t>(in.size() / 2), 2 /*ma_format_s16*/, false, rng);
         for (size_t i = 0; i < in.size(); ++i) CHECK(o16[i] == ks[i]);
         std::vector<unsigned char> o24(in.size() * 3);
-        vibra_convert_out(in.data(), o24.data(), static_cast<uint32_t>(in.size() / 2), 3 /*s24*/, false, rng);
+        powerbay_convert_out(in.data(), o24.data(), static_cast<uint32_t>(in.size() / 2), 3 /*s24*/, false, rng);
         for (size_t i = 0; i < in.size(); ++i) {
             const int v = (o24[i * 3] | (o24[i * 3 + 1] << 8) | (static_cast<int8_t>(o24[i * 3 + 2]) << 16));
             const int want = in[i] > 1.f ? 8388607 : in[i] < -1.f ? -8388608 : ks[i] * 256;
@@ -390,7 +390,7 @@ static int test_output() {
         std::vector<float> in(2 * 100000, 0.25f + 0.3f / 32768.f);   // fracción de LSB constante
         std::vector<int16_t> o(in.size());
         uint32_t rng = 12345;
-        vibra_convert_out(in.data(), reinterpret_cast<unsigned char*>(o.data()), 100000, 2, true, rng);
+        powerbay_convert_out(in.data(), reinterpret_cast<unsigned char*>(o.data()), 100000, 2, true, rng);
         double mean = 0; int lo = 1 << 30, hi = -(1 << 30);
         const double target = in[0] * 32768.0;
         for (size_t i = 0; i < o.size(); ++i) { mean += o[i]; lo = std::min<int>(lo, o[i]); hi = std::max<int>(hi, o[i]); }
@@ -401,13 +401,13 @@ static int test_output() {
     }
     // 3) Seguir tasa (sin dispositivo): 44.1 kHz -> el motor pasa a 44.1 kHz y entrega las muestras nativas sin tocar.
     {
-        const std::string wav = (std::filesystem::temp_directory_path() / "vibra_rate_test.wav").string();
+        const std::string wav = (std::filesystem::temp_directory_path() / "powerbay_rate_test.wav").string();
         std::vector<float> pcm(44100 * 2);
         for (size_t i = 0; i < pcm.size(); ++i) pcm[i] = static_cast<float>(std::sin(i * 0.002) * 0.6);
         CHECK(write_wav48(wav, pcm, 44100));
-        vibra_player p(false);
+        powerbay_player p(false);
         std::string err;
-        CHECK(p.set_output(-1, false, true, true, err) == VIBRA_OK);   // follow sin exclusivo: sin dispositivo aplica
+        CHECK(p.set_output(-1, false, true, true, err) == POWERBAY_OK);   // follow sin exclusivo: sin dispositivo aplica
         CHECK(p.rate.load() == 48000);
         CHECK(p.open(wav.c_str(), 0, -1, RgInfo{}, err) > 0);
         CHECK(p.rate.load() == 44100);
@@ -427,15 +427,15 @@ static int test_output() {
 
 // M6: tap de PCM y espectro. Seno de 1 kHz a 0.5 -> la banda de 1 kHz marca ~-6 dBFS y las lejanas quedan muy abajo.
 static int test_spectrum() {
-    const std::string wav = (std::filesystem::temp_directory_path() / "vibra_spec_test.wav").string();
+    const std::string wav = (std::filesystem::temp_directory_path() / "powerbay_spec_test.wav").string();
     std::vector<float> pcm(48000 * 2 * 2);
     for (size_t i = 0; i < pcm.size() / 2; ++i) pcm[i * 2] = pcm[i * 2 + 1] = static_cast<float>(0.5 * std::sin(2 * 3.14159265358979323846 * 1000.0 * i / 48000));
     CHECK(write_wav48(wav, pcm));
-    vibra_player p(false);
+    powerbay_player p(false);
     std::string err;
     CHECK(p.open(wav.c_str(), 0, -1, RgInfo{}, err) > 0);
     float db[64];
-    CHECK(vibra_spectrum(&p, db, 3) == VIBRA_E_ARG);
+    CHECK(powerbay_spectrum(&p, db, 3) == POWERBAY_E_ARG);
     {   // antes de reproducir: silencio
         CHECK(p.spectrum(db, 64) == 64);
         for (float v : db) CHECK(v <= -99.f);
@@ -464,7 +464,7 @@ static int test_spectrum() {
 
 // M6c: forma de onda = pico por tramo.
 static int test_waveform() {
-    const std::string wav = (std::filesystem::temp_directory_path() / "vibra_wave_test.wav").string();
+    const std::string wav = (std::filesystem::temp_directory_path() / "powerbay_wave_test.wav").string();
     std::vector<float> pcm(48000 * 2 * 2);
     for (size_t i = 0; i < pcm.size() / 2; ++i) {
         const float a = i < pcm.size() / 4 ? 0.2f : 0.8f;
@@ -472,31 +472,31 @@ static int test_waveform() {
     }
     CHECK(write_wav48(wav, pcm));
     float pk[10];
-    CHECK(vibra_waveform(wav.c_str(), 0, -1, 10, pk) == 10);
+    CHECK(powerbay_waveform(wav.c_str(), 0, -1, 10, pk) == 10);
     for (int b = 0; b < 10; ++b) {
         const float want = b < 5 ? 0.2f : 0.8f;
         CHECK(std::fabs(pk[b] - want) < 0.02f);
     }
-    CHECK(vibra_waveform("no_existe.wav", 0, -1, 10, pk) == VIBRA_E_OPEN);
-    CHECK(vibra_waveform(wav.c_str(), 0, -1, 0, pk) == VIBRA_E_ARG);
+    CHECK(powerbay_waveform("no_existe.wav", 0, -1, 10, pk) == POWERBAY_E_OPEN);
+    CHECK(powerbay_waveform(wav.c_str(), 0, -1, 0, pk) == POWERBAY_E_ARG);
     std::remove(wav.c_str());
     std::puts("waveform: ok");
     return 0;
 }
 
 int main() {
-    CHECK(vibra_abi_version() == VIBRA_ABI_VERSION);
-    CHECK(vibra_version() > 0);
-    CHECK(vibra_pointer_bits() == 32 || vibra_pointer_bits() == 64);
+    CHECK(powerbay_abi_version() == POWERBAY_ABI_VERSION);
+    CHECK(powerbay_version() > 0);
+    CHECK(powerbay_pointer_bits() == 32 || powerbay_pointer_bits() == 64);
     if (test_ring()) return 1;
     if (test_output() || test_spectrum() || test_waveform()) return 1;
     if (test_resampler() || test_replaygain() || test_crossfade()) return 1;
     if (test_eq_response() || test_eq_time_domain() || test_limiter() || test_dsp_param_race()) return 1;
-    if (const char* f = std::getenv("VIBRA_TEST_FILE")) {
+    if (const char* f = std::getenv("POWERBAY_TEST_FILE")) {
         if (test_decode(f)) return 1;
         if (test_gapless(f)) return 1;
     } else {
-        std::puts("SKIP decode (definir VIBRA_TEST_FILE)");
+        std::puts("SKIP decode (definir POWERBAY_TEST_FILE)");
     }
     std::puts("core_tests OK");
     return 0;

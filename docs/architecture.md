@@ -1,4 +1,4 @@
-# Vibra — Arquitectura (F2)
+# PowerBay — Arquitectura (F2)
 
 Clon de escritorio Windows (x64 principal, x86 secundario) de un reproductor de música.
 Adaptación de `replica-architect` a escritorio: sin servidor, sin auth, sin pagos; "API" = frontera C++/.NET.
@@ -7,7 +7,7 @@ Adaptación de `replica-architect` a escritorio: sin servidor, sin auth, sin pag
 
 | Capa | Elección | Por qué |
 |---|---|---|
-| Core de audio | C++20, CMake+Ninja, MSVC; DLL `vibracore.dll` con API C | Tiempo real sin GC; igual que el original (core nativo) |
+| Core de audio | C++20, CMake+Ninja, MSVC; DLL `powerbaycore.dll` con API C | Tiempo real sin GC; igual que el original (core nativo) |
 | Decode | FFmpeg (libavformat/libavcodec), enlace dinámico | LGPL; cubre mp3/flac/ogg/opus/m4a/wav/wv/ape |
 | Salida | miniaudio sobre WASAPI shared; exclusive en F5 | Un solo header; maneja dispositivos y callbacks |
 | Resampler | soxr (F5) | Calidad alta, LGPL |
@@ -34,46 +34,46 @@ Una sola base de datos, un proceso, una DLL. Sin plugins dinámicos ni microserv
 Regla: **.NET decide qué suena y cuándo; el core decide cómo suena.** El hilo de audio nunca llama a .NET:
 publica eventos a una cola lock-free que un hilo "dispatcher" del core entrega por callback.
 
-## 3. Frontera C (propuesta de `vibra.h`, se añade por hitos)
+## 3. Frontera C (propuesta de `powerbay.h`, se añade por hitos)
 
 ```c
-typedef struct vibra_player vibra_player;           /* handle opaco */
-typedef enum { VIBRA_OK=0, VIBRA_E_OPEN=-1, VIBRA_E_FORMAT=-2, VIBRA_E_DEVICE=-3, VIBRA_E_ARG=-4 } vibra_status;
+typedef struct powerbay_player powerbay_player;           /* handle opaco */
+typedef enum { POWERBAY_OK=0, POWERBAY_E_OPEN=-1, POWERBAY_E_FORMAT=-2, POWERBAY_E_DEVICE=-3, POWERBAY_E_ARG=-4 } powerbay_status;
 
 /* Ciclo de vida */
-vibra_status vibra_player_create(const vibra_config* cfg, vibra_player** out);
-void         vibra_player_destroy(vibra_player*);
+powerbay_status powerbay_player_create(const powerbay_config* cfg, powerbay_player** out);
+void         powerbay_player_destroy(powerbay_player*);
 
 /* Transporte. 'next' habilita gapless/crossfade: .NET precarga la siguiente pista. */
-vibra_status vibra_open(vibra_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms /* CUE; -1 = fin */);
-vibra_status vibra_set_next(vibra_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms);
-vibra_status vibra_play(vibra_player*);   vibra_status vibra_pause(vibra_player*);
-vibra_status vibra_stop(vibra_player*);   vibra_status vibra_seek(vibra_player*, int64_t ms);
-int64_t      vibra_position_ms(const vibra_player*);
+powerbay_status powerbay_open(powerbay_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms /* CUE; -1 = fin */);
+powerbay_status powerbay_set_next(powerbay_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms);
+powerbay_status powerbay_play(powerbay_player*);   powerbay_status powerbay_pause(powerbay_player*);
+powerbay_status powerbay_stop(powerbay_player*);   powerbay_status powerbay_seek(powerbay_player*, int64_t ms);
+int64_t      powerbay_position_ms(const powerbay_player*);
 
 /* DSP (copias atómicas; seguro desde cualquier hilo) */
-vibra_status vibra_set_eq(vibra_player*, const vibra_eq* eq);             /* preamp + N bandas {type,freq,q,gain} */
-vibra_status vibra_set_tone(vibra_player*, float bass_pct, float treble_pct);
-vibra_status vibra_set_limiter(vibra_player*, int enabled);
-vibra_status vibra_set_replaygain(vibra_player*, int mode /*0 off,1 track,2 album*/, float preamp_db, const vibra_rg* tags);
-vibra_status vibra_set_crossfade(vibra_player*, int ms);
-vibra_status vibra_eq_response(const vibra_eq*, int sample_rate, const float* freqs, int n, float* out_db);
+powerbay_status powerbay_set_eq(powerbay_player*, const powerbay_eq* eq);             /* preamp + N bandas {type,freq,q,gain} */
+powerbay_status powerbay_set_tone(powerbay_player*, float bass_pct, float treble_pct);
+powerbay_status powerbay_set_limiter(powerbay_player*, int enabled);
+powerbay_status powerbay_set_replaygain(powerbay_player*, int mode /*0 off,1 track,2 album*/, float preamp_db, const powerbay_rg* tags);
+powerbay_status powerbay_set_crossfade(powerbay_player*, int ms);
+powerbay_status powerbay_eq_response(const powerbay_eq*, int sample_rate, const float* freqs, int n, float* out_db);
 
 /* Salida */
-int          vibra_output_count(void);  vibra_status vibra_output_info(int i, vibra_output_info_t* out);
-vibra_status vibra_set_output(vibra_player*, int index, int exclusive);
+int          powerbay_output_count(void);  powerbay_status powerbay_output_info(int i, powerbay_output_info_t* out);
+powerbay_status powerbay_set_output(powerbay_player*, int index, int exclusive);
 
 /* Eventos: track_started, track_ended, error, device_lost, position (cada ~100 ms) */
-typedef void (*vibra_event_cb)(const vibra_event* ev, void* user);
-void         vibra_set_event_callback(vibra_player*, vibra_event_cb, void* user);
+typedef void (*powerbay_event_cb)(const powerbay_event* ev, void* user);
+void         powerbay_set_event_callback(powerbay_player*, powerbay_event_cb, void* user);
 
 /* Utilidades fuera de tiempo real */
-vibra_status vibra_waveform(const char* utf8_path, int buckets, float* out_peak);   /* para waveseek */
-vibra_status vibra_spectrum(vibra_player*, float* out_bins, int n);                /* FFT */
+powerbay_status powerbay_waveform(const char* utf8_path, int buckets, float* out_peak);   /* para waveseek */
+powerbay_status powerbay_spectrum(powerbay_player*, float* out_bins, int n);                /* FFT */
 ```
 
-Reglas de la frontera: cadenas UTF-8; sin excepciones C++ cruzando (`try/catch` → `vibra_status`); structs planas con
-`size` al inicio para poder crecer; `VIBRA_ABI_VERSION` sube si algo rompe. En .NET: `LibraryImport` + `SafeHandle`.
+Reglas de la frontera: cadenas UTF-8; sin excepciones C++ cruzando (`try/catch` → `powerbay_status`); structs planas con
+`size` al inicio para poder crecer; `POWERBAY_ABI_VERSION` sube si algo rompe. En .NET: `LibraryImport` + `SafeHandle`.
 
 ## 4. Tubería de audio (por qué en este orden)
 
@@ -94,26 +94,26 @@ Reglas de la frontera: cadenas UTF-8; sin excepciones C++ cruzando (`try/catch` 
 Preset = `{ preamp_db, kind: graphic|parametric, bands:[{type: peak|lowshelf|highshelf, freq, q, gain}] }` en JSON (`eq_presets.bands`).
 Gráfico = 10 bandas fijas (31…16k) tipo `peak`, Q derivado del ancho de octava. AutoEq: se importa desde el repo upstream
 (`ParametricEQ.txt` → bandas) con un conversor en .NET.
-Validación F4: respuesta en frecuencia de cada biquad vs fórmula RBJ (±0,1 dB) con `vibra_eq_response`.
+Validación F4: respuesta en frecuencia de cada biquad vs fórmula RBJ (±0,1 dB) con `powerbay_eq_response`.
 
 ## 6. Biblioteca y escaneo (.NET)
 
 1. `library_roots` → `FileSystemEnumerator` en un `Task` de baja prioridad.
 2. Por archivo: si `(path, mtime, size)` no cambió → saltar. Si cambió: TagLibSharp → upsert artistas/álbumes/géneros/pista en una transacción por lote (≈500 archivos).
 3. CUE: `.cue` junto a un `.flac/.wav` → N filas con `cue_start_ms`/`cue_end_ms`.
-4. Portadas: embebida o `cover.jpg|folder.jpg` → caché en `%LOCALAPPDATA%\Vibra\art\<sha256>.jpg`.
+4. Portadas: embebida o `cover.jpg|folder.jpg` → caché en `%LOCALAPPDATA%\PowerBay\art\<sha256>.jpg`.
 5. Rutas largas y Unicode: usar APIs con prefijo `\\?\` y UTF-8 en la frontera. Archivos borrados: marcar y purgar tras el escaneo.
 6. Vistas = consultas SQL sobre `tracks` (Albums, Artists, Genres, Years, Composers, Most Played, Top Rated); FTS5 para búsqueda.
 
 ## 7. Estructura del repo y de la solución
 
 ```
-core/            vibracore (C++)      include/vibra.h  src/{decode,dsp,output,player}  tests/
+core/            powerbaycore (C++)      include/powerbay.h  src/{decode,dsp,output,player}  tests/
 db/schema.sql    esquema SQLite (migración 1)
-src/Vibra.Interop    P/Invoke + SafeHandle
-src/Vibra.Library    SQLite, escáner, repos (sin UI; testeable)
-src/Vibra.Playback   cola, repeat/shuffle, orquesta el core
-src/Vibra.App        Avalonia (MVVM), SMTC, bandeja
+src/PowerBay.Interop    P/Invoke + SafeHandle
+src/PowerBay.Library    SQLite, escáner, repos (sin UI; testeable)
+src/PowerBay.Playback   cola, repeat/shuffle, orquesta el core
+src/PowerBay.App        Avalonia (MVVM), SMTC, bandeja
 tests/               xUnit (.NET) + core_tests (C++)
 ```
 
@@ -153,9 +153,9 @@ Criterios de aceptación (gapless sin hueco, scan 10 000 < 60 s, seek ±10 ms, E
 
 - Decoder remuestrea con soxr (VHQ) a la tasa del motor; misma tasa = bit-exacto. ABI 5.
 - Compartido: dispositivo en f32 a la tasa del mezclador. Exclusivo: se prueban (tasa, formato) en s32/s24/s16/f32 y solo se acepta si el dispositivo los toma sin conversión interna de miniaudio; si no, cae a compartido con aviso.
-- "Seguir tasa del archivo" (solo exclusivo o sin dispositivo): al abrir una pista a otra tasa se reabre el dispositivo; `set_next` devuelve `VIBRA_E_RATE` si la siguiente exige otra tasa y el controlador la abre al terminar la actual (con un corte, inevitable).
+- "Seguir tasa del archivo" (solo exclusivo o sin dispositivo): al abrir una pista a otra tasa se reabre el dispositivo; `set_next` devuelve `POWERBAY_E_RATE` si la siguiente exige otra tasa y el controlador la abre al terminar la actual (con un corte, inevitable).
 - Conversión f32→s16/s24/s32 en el callback; dither TPDF solo si la señal fue procesada (EQ/tono/volumen/RG/remuestreo). Sin procesar, la salida es idéntica al archivo.
-- `vibra_set_output` reabre la pista actual en la misma posición (mismo serial).
+- `powerbay_set_output` reabre la pista actual en la misma posición (mismo serial).
 - Verificado: pruebas del core (x64+x86), puente .NET, exclusivo ~1 s en silencio. Sin verificar de oído ni con DAC hi-res (el dispositivo de prueba solo aceptó 16 bit/48 kHz en exclusivo).
 
 ## M6 — visualizador (hecho)
@@ -166,14 +166,14 @@ Criterios de aceptación (gapless sin hueco, scan 10 000 < 60 s, seek ±10 ms, E
 
 ## M7 — pulido (hecho)
 
-- Cola editable (siguiente, al final, mover, quitar, vaciar), listas de reproducción (SQLite), marcadores y letras LRC sincronizadas, editor de etiquetas (TagLibSharp), forma de onda en la barra de búsqueda (`vibra_waveform`, ABI 8).
-- Temas Oscuro/AMOLED/Claro + acentos: `ThemeService` reemplaza los pinceles `Vibra*` de los recursos de la app; XAML los usa con `DynamicResource`, los controles dibujados a mano se repintan con `ThemeService.Changed`. Ajustes persistidos (`theme`, `accent`, `tray`, `closeToTray`).
+- Cola editable (siguiente, al final, mover, quitar, vaciar), listas de reproducción (SQLite), marcadores y letras LRC sincronizadas, editor de etiquetas (TagLibSharp), forma de onda en la barra de búsqueda (`powerbay_waveform`, ABI 8).
+- Temas Oscuro/AMOLED/Claro + acentos: `ThemeService` reemplaza los pinceles `PowerBay*` de los recursos de la app; XAML los usa con `DynamicResource`, los controles dibujados a mano se repintan con `ThemeService.Changed`. Ajustes persistidos (`theme`, `accent`, `tray`, `closeToTray`).
 - Bandeja: `TrayService` (mostrar, reproducir/pausa, anterior, siguiente, salir); opción de cerrar la ventana a la bandeja. Icono propio generado (`Assets/icon.png`).
 - Sin verificar: menú de la bandeja con clics reales, editor de etiquetas en la UI, acciones del menú contextual de la cola, escucha por DAC hi-res.
 
 ## UI PowerBay (rediseño estilo reproductor móvil, escritorio)
 
-- Nombre de producto: **PowerBay** (ensamblado `PowerBay.exe`; los espacios de nombres internos siguen siendo `Vibra.*`). Datos en `%LOCALAPPDATA%\PowerBay` (migra la carpeta `Vibra` si existe).
+- Nombre de producto: **PowerBay** (ensamblado `PowerBay.exe`; los espacios de nombres internos siguen siendo `PowerBay.*`). Datos en `%LOCALAPPDATA%\PowerBay` (migra la carpeta `PowerBay` si existe).
 - Disposición de dos paneles: reproductor fijo a la izquierda (portada con fondo difuminado, chips de título/artista, forma de onda como barra de búsqueda con el transporte encima, calidad real del archivo, volumen) y contenido a la derecha con barra flotante de pestañas Biblioteca · Ecualizador · Buscar · Menú. Cola como panel opcional.
 - Lenguaje visual propio inspirado en la referencia: negro/gris, píldoras con contorno, círculos de color por categoría, faders verdes con brillo y perillas. Iconos: glifos Segoe y trazados propios; ningún recurso gráfico ni de marca de la app original.
 - Controles propios: `WaveformControl` (barras + seek por clic/arrastre/teclado), `EqFader`, `Knob`. Teclado: flechas en faders/perillas/barra, doble clic restablece. Miniaturas de portada por álbum con caché (`CoverCache`).

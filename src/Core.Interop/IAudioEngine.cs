@@ -1,4 +1,4 @@
-namespace Vibra.Interop;
+namespace PowerBay.Interop;
 
 /// <summary>Lo que la cola necesita del motor de audio; lo implementa <see cref="Player"/> y un falso en los tests.</summary>
 public interface IAudioEngine

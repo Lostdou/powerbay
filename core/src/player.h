@@ -21,9 +21,9 @@ struct RgInfo {
 
 // Segmento del ring: un tramo contiguo de una pista. Permite gapless: el hilo de decode encadena pistas en el ring sin
 // huecos y la posición se calcula con los frames consumidos por el callback.
-struct VibraSeg {
+struct PowerBaySeg {
     uint64_t start;       // frame (desde el reset del ring) donde empieza este tramo
-    int serial;           // identidad de la pista (la entrega vibra_open / vibra_set_next)
+    int serial;           // identidad de la pista (la entrega powerbay_open / powerbay_set_next)
     int64_t base_ms;      // posición dentro de la pista en 'start'
     int64_t dur_ms;
     std::string path;     // para reabrir si hay un seek sobre una pista ya "pasada" por el decoder
@@ -36,9 +36,9 @@ struct VibraSeg {
 //  - hilo de decode: único productor del ring; único que toca 'dec' mientras corre; atiende seeks.
 //  - hilo de la app: open/set_next/seek/position; usa hold + cb_count para frenar al consumidor antes de resetear el ring.
 //  - 'mu' protege segs/next_*/pending_seek entre hilo de decode y de la app (nunca el de audio).
-struct vibra_player {
-    explicit vibra_player(bool with_device);
-    ~vibra_player();
+struct powerbay_player {
+    explicit powerbay_player(bool with_device);
+    ~powerbay_player();
 
     int open(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err);
     int set_next(const char* utf8_path, int64_t start_ms, int64_t end_ms, const RgInfo& rg, std::string& err);
@@ -50,7 +50,7 @@ struct vibra_player {
     bool init_device(int want_rate, std::string& err);               // (re)crea el dispositivo según ocfg
     void uninit_device();
     int target_rate_for(int native) const;
-    void install(std::unique_ptr<vibra::Decoder> nd, int serial, const std::string& path, int64_t rs, int64_t re, const RgInfo& rg, int64_t base_ms);
+    void install(std::unique_ptr<powerbay::Decoder> nd, int serial, const std::string& path, int64_t rs, int64_t re, const RgInfo& rg, int64_t base_ms);
     void render_device(void* out, uint32_t frames);
     float gain_for(const RgInfo& rg) const;
     void trim_segs();
@@ -64,35 +64,35 @@ struct vibra_player {
     void decode_loop();
     void wait_callback_ack();
 
-    vibra::Dsp dsp{static_cast<double>(vibra::kRate)};
+    powerbay::Dsp dsp{static_cast<double>(powerbay::kRate)};
     OutCfg ocfg;
     std::unique_ptr<ma_context> ctx;
     std::vector<std::string> dev_names;
     std::vector<std::vector<unsigned char>> dev_ids;   // ma_device_id serializados (opaco aquí)
     std::vector<float> scratch;
-    std::atomic<int> rate{vibra::kRate};               // tasa del motor = tasa del dispositivo
+    std::atomic<int> rate{powerbay::kRate};               // tasa del motor = tasa del dispositivo
     std::atomic<int> out_fmt{0};                       // ma_format que pide el dispositivo (0 = f32 por defecto, ver player.cpp)
     std::atomic<int> out_bits{32};
     std::atomic<bool> exclusive_on{false}, exact_path{false};
     uint32_t rng_state = 2463534242u;
     std::mutex pmu;                 // solo entre hilos de la app: compone DspParams
-    vibra::DspParams params;
-    std::unique_ptr<vibra::Decoder> dec, next_dec;
+    powerbay::DspParams params;
+    std::unique_ptr<powerbay::Decoder> dec, next_dec;
     int dec_serial = 0, next_serial = 0, serial_counter = 0;
     RgInfo cur_rg;   // solo el hilo de decode (o la app con el hilo parado)
     std::atomic<int> rg_mode{0};
     std::atomic<float> rg_preamp{0.f}, rg_fallback{0.f};
     std::atomic<bool> rg_clip{true};
     std::atomic<int64_t> xfade_ms{0};
-    VibraSeg next_seg{};
-    vibra::Ring ring;
+    PowerBaySeg next_seg{};
+    powerbay::Ring ring;
     std::unique_ptr<ma_device> dev;
     std::thread th;
     mutable std::mutex mu;
-    std::deque<VibraSeg> segs;
+    std::deque<PowerBaySeg> segs;
     bool seek_pending = false;
     int64_t seek_ms_req = 0;
-    VibraSeg seek_target{};
+    PowerBaySeg seek_target{};
 
     std::atomic<bool> quit{false}, hold{true}, playing{false}, eof{false}, ended{false}, opened{false};
     std::atomic<uint64_t> written_total{0}, consumed_total{0};
@@ -109,4 +109,4 @@ struct vibra_player {
     std::string last_error;
 };
 
-void vibra_convert_out(const float* in, unsigned char* out, uint32_t frames, int fmt, bool dither, uint32_t& rng);
+void powerbay_convert_out(const float* in, unsigned char* out, uint32_t frames, int fmt, bool dither, uint32_t& rng);

@@ -1,0 +1,337 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="using:PowerBay.App"
+        xmlns:lib="using:PowerBay.Library"
+        x:Class="PowerBay.App.MainWindow"
+        x:DataType="local:MainViewModel"
+        Icon="avares://PowerBay/Assets/icon.png"
+        Title="PowerBay" Width="1240" Height="780" MinWidth="960" MinHeight="620"
+        Background="{DynamicResource PowerBayBg}">
+  <Grid ColumnDefinitions="440,*,Auto">
+
+    <!-- ===== Reproductor (siempre visible): portada, chips, forma de onda y transporte ===== -->
+    <Border Grid.Column="0" ClipToBounds="True" Background="#141414">
+      <Grid>
+        <Image Source="{Binding Cover}" Stretch="UniformToFill" Opacity="0.65">
+          <Image.Effect><BlurEffect Radius="48" /></Image.Effect>
+        </Image>
+        <Border>
+          <Border.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+              <GradientStop Color="#30000000" Offset="0" />
+              <GradientStop Color="#F0000000" Offset="1" />
+            </LinearGradientBrush>
+          </Border.Background>
+        </Border>
+
+        <Grid Margin="20,18,20,14" RowDefinitions="*,Auto,Auto,Auto,Auto,Auto">
+          <!-- portada -->
+          <Viewbox Grid.Row="0" Stretch="Uniform">
+            <Grid Width="400" Height="400">
+              <Border CornerRadius="30" ClipToBounds="True" Background="#2A2A2A" BoxShadow="0 14 40 0 #70000000">
+                <Grid>
+                  <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource Glyphs}" FontSize="120" Foreground="#44FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"
+                             IsVisible="{Binding Cover, Converter={x:Static ObjectConverters.IsNull}}" />
+                  <Image Source="{Binding Cover}" Stretch="UniformToFill" />
+                </Grid>
+              </Border>
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="12">
+                <Button Classes="over" Classes.on="{Binding Liked}" Content="{Binding LikeGlyph}" Command="{Binding LikeCommand}" ToolTip.Tip="Me gusta" AutomationProperties.Name="Me gusta" />
+                <Button Classes="over" Classes.on="{Binding Disliked}" Content="{Binding DislikeGlyph}" Command="{Binding DislikeCommand}" ToolTip.Tip="No me gusta" AutomationProperties.Name="No me gusta" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="12">
+                <Button Classes="over" Content="&#xE734;" Command="{Binding AddBookmarkCommand}" ToolTip.Tip="Marcar esta posición" AutomationProperties.Name="Marcar esta posición" />
+                <Button Classes="over" Content="&#xE8FD;" Command="{Binding ToggleQueueCommand}" ToolTip.Tip="Cola" AutomationProperties.Name="Cola" />
+              </StackPanel>
+            </Grid>
+          </Viewbox>
+
+          <!-- título y artista -->
+          <StackPanel Grid.Row="1" Spacing="8" Margin="0,18,0,0">
+            <Border Background="#40808080" CornerRadius="22" Padding="16,8" HorizontalAlignment="Left">
+              <TextBlock Text="{Binding NowTitle}" FontSize="22" FontWeight="Bold" TextTrimming="CharacterEllipsis" MaxWidth="360" />
+            </Border>
+            <Border Background="#40808080" CornerRadius="22" Padding="16,6" HorizontalAlignment="Left" IsVisible="{Binding NowArtist.Length}">
+              <TextBlock Text="{Binding NowArtist}" FontSize="17" FontWeight="Bold" Foreground="#E6FFFFFF" TextTrimming="CharacterEllipsis" MaxWidth="360" />
+            </Border>
+          </StackPanel>
+
+          <!-- visualizador / letras a la izquierda; repetir y aleatorio a la derecha -->
+          <Grid Grid.Row="2" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="0,16,0,0" ColumnSpacing="8">
+            <Button Grid.Column="0" Classes="chip" Content="&#xE9D9;" Command="{Binding OpenVisualizerCommand}" ToolTip.Tip="Visualizador" AutomationProperties.Name="Visualizador" />
+            <Button Grid.Column="1" Classes="chip" Content="&#xE8F2;" Command="{Binding OpenLyricsCommand}" ToolTip.Tip="Letras y marcadores" AutomationProperties.Name="Letras y marcadores" />
+            <Button Grid.Column="2" Name="SleepButton" Classes="chip" Classes.on="{Binding SleepActive}" ToolTip.Tip="Temporizador de sueño" AutomationProperties.Name="Temporizador de sueño">
+              <StackPanel Orientation="Horizontal" Spacing="6" Margin="12,0">
+                <TextBlock Text="&#xE916;" FontFamily="{StaticResource Glyphs}" FontSize="22" VerticalAlignment="Center" />
+                <TextBlock Text="{Binding SleepText}" FontFamily="Inter" FontSize="15" FontWeight="Bold" FontFeatures="+tnum" VerticalAlignment="Center" IsVisible="{Binding SleepText.Length}" />
+              </StackPanel>
+            </Button>
+            <Button Grid.Column="4" Classes="chip" Classes.on="{Binding RepeatOn}" Content="{Binding RepeatGlyph}" Command="{Binding CycleRepeatCommand}" ToolTip.Tip="Repetir" AutomationProperties.Name="Repetir" />
+            <Button Grid.Column="5" Classes="chip" Classes.on="{Binding Shuffle}" Content="&#xE8B1;" Command="{Binding ToggleShuffleCommand}" ToolTip.Tip="Aleatorio" AutomationProperties.Name="Aleatorio" />
+          </Grid>
+
+          <!-- forma de onda (también es la barra de búsqueda) con el transporte encima -->
+          <Grid Grid.Row="3" Height="168" Margin="0,6,0,0">
+            <local:WaveformControl Name="Wave" Peaks="{Binding Waveform}" Progress="{Binding Progress}" Height="120" VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" IsHitTestVisible="True">
+              <Button Classes="transport small" Width="58" Height="58" CornerRadius="29" Command="{Binding SeekByCommand}" CommandParameter="-10" ToolTip.Tip="−10 s" AutomationProperties.Name="−10 s" VerticalAlignment="Center" >
+                <Viewbox Width="26" Height="26"><Canvas Width="24" Height="24"><Path Fill="{Binding $parent[Button].Foreground}" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2.4" StrokeJoin="Round" Data="M8,6 L3,12 L8,18 Z M14,6 L9,12 L14,18 Z M20,6 L15,12 L20,18 Z" /></Canvas></Viewbox>
+              </Button>
+              <Button Classes="transport" Width="76" Height="76" CornerRadius="38" Command="{Binding PreviousCommand}" ToolTip.Tip="Anterior" AutomationProperties.Name="Anterior" VerticalAlignment="Center" >
+                <Viewbox Width="34" Height="34"><Canvas Width="24" Height="24"><Path Fill="{Binding $parent[Button].Foreground}" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2.4" StrokeJoin="Round" Data="M11,5.5 L3,12 L11,18.5 Z M21,5.5 L13,12 L21,18.5 Z" /></Canvas></Viewbox>
+              </Button>
+              <Button Classes="transport" Width="98" Height="98" CornerRadius="49" Content="{Binding PlayGlyph}" FontSize="38" Command="{Binding PlayPauseCommand}" ToolTip.Tip="Reproducir / pausa" AutomationProperties.Name="Reproducir / pausa" VerticalAlignment="Center" />
+              <Button Classes="transport" Width="76" Height="76" CornerRadius="38" Command="{Binding NextCommand}" ToolTip.Tip="Siguiente" AutomationProperties.Name="Siguiente" VerticalAlignment="Center" >
+                <Viewbox Width="34" Height="34"><Canvas Width="24" Height="24"><Path Fill="{Binding $parent[Button].Foreground}" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2.4" StrokeJoin="Round" Data="M3,5.5 L11,12 L3,18.5 Z M13,5.5 L21,12 L13,18.5 Z" /></Canvas></Viewbox>
+              </Button>
+              <Button Classes="transport small" Width="58" Height="58" CornerRadius="29" Command="{Binding SeekByCommand}" CommandParameter="10" ToolTip.Tip="+10 s" AutomationProperties.Name="+10 s" VerticalAlignment="Center" >
+                <Viewbox Width="26" Height="26"><Canvas Width="24" Height="24"><Path Fill="{Binding $parent[Button].Foreground}" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="2.4" StrokeJoin="Round" Data="M4,6 L9,12 L4,18 Z M10,6 L15,12 L10,18 Z M16,6 L21,12 L16,18 Z" /></Canvas></Viewbox>
+              </Button>
+            </StackPanel>
+            <Border Background="#F2000000" CornerRadius="20" Padding="14,6" HorizontalAlignment="Left" VerticalAlignment="Bottom" IsHitTestVisible="False">
+              <TextBlock Text="{Binding PositionText}" FontSize="18" FontWeight="Bold" FontFeatures="+tnum" />
+            </Border>
+            <Border Background="#F2000000" CornerRadius="20" Padding="14,6" HorizontalAlignment="Right" VerticalAlignment="Bottom" IsHitTestVisible="False">
+              <TextBlock Text="{Binding DurationText}" FontSize="18" FontWeight="Bold" FontFeatures="+tnum" />
+            </Border>
+          </Grid>
+
+          <!-- calidad real del archivo -->
+          <Border Grid.Row="4" Background="#40606060" CornerRadius="14" Padding="14,4" HorizontalAlignment="Center" Margin="0,10,0,0" IsVisible="{Binding NowFormat.Length}">
+            <TextBlock Text="{Binding NowFormat}" FontSize="12" FontWeight="Bold" />
+          </Border>
+
+          <!-- volumen -->
+          <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="10" Margin="0,8,0,0">
+            <TextBlock Text="&#xE767;" FontFamily="{StaticResource Glyphs}" VerticalAlignment="Center" Foreground="{DynamicResource PowerBayText2}" />
+            <Slider Minimum="0" Maximum="1" Width="190" Value="{Binding Volume}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Grid>
+      </Grid>
+    </Border>
+
+    <!-- ===== Contenido: biblioteca / sonido / ... + barra flotante de pestañas ===== -->
+    <Grid Grid.Column="1" RowDefinitions="*,Auto">
+      <DockPanel Grid.Row="0" Margin="26,16,8,0">
+
+        <!-- cabecera común -->
+        <StackPanel DockPanel.Dock="Top" Spacing="12" Margin="0,0,0,12">
+          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding !ShowHome}">
+            <Button Classes="pill text" Command="{Binding GoHomeCommand}" IsVisible="{Binding !ShowMenu}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="&#xE74A;" FontFamily="{StaticResource Glyphs}" VerticalAlignment="Center" />
+                <TextBlock Text="Biblioteca" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+            <Button Classes="pill" Content="&#xE72B;" Command="{Binding BackCommand}" IsVisible="{Binding CanGoBack}" ToolTip.Tip="Atrás" AutomationProperties.Name="Atrás" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="18">
+            <Border Width="62" Height="62" CornerRadius="31" Background="{Binding HeaderColor, Converter={x:Static local:ColorConverters.ToBrush}}" IsVisible="{Binding HeaderGlyph.Length}">
+              <TextBlock Text="{Binding HeaderGlyph}" FontFamily="{StaticResource Glyphs}" FontSize="28" Foreground="#CC000000" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <TextBlock Classes="title" Text="{Binding Header}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          </StackPanel>
+        </StackPanel>
+
+        <!-- Biblioteca (categorías) -->
+        <ListBox Name="HomeList" ItemsSource="{Binding Categories}" IsVisible="{Binding ShowHome}" Background="Transparent" DockPanel.Dock="Top">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="local:Category">
+              <StackPanel Orientation="Horizontal" Spacing="18" Margin="4,6">
+                <Border Width="52" Height="52" CornerRadius="26" Background="{Binding Brush}">
+                  <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource Glyphs}" FontSize="22" Foreground="#CC000000" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <TextBlock Text="{Binding Name}" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+
+        <!-- Menú -->
+        <StackPanel DockPanel.Dock="Top" IsVisible="{Binding ShowMenu}" Spacing="6">
+          <ListBox Name="MenuList" ItemsSource="{Binding MenuItems}" Background="Transparent">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="local:Category">
+                <StackPanel Orientation="Horizontal" Spacing="18" Margin="4,6">
+                  <Border Width="52" Height="52" CornerRadius="26" Background="{Binding Brush}">
+                    <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource Glyphs}" FontSize="22" Foreground="#CC000000" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Border>
+                  <TextBlock Text="{Binding Name}" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <Button Name="AddFolderButton2" Classes="pill text" HorizontalAlignment="Left" Margin="4,10,0,0" Content="+  Agregar carpeta de música" IsEnabled="{Binding !Scanning}" />
+          <TextBlock Text="PowerBay" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource PowerBayText3}" Margin="6,18,0,0" />
+        </StackPanel>
+
+        <!-- Sonido -->
+        <DockPanel IsVisible="{Binding ShowSound}">
+          <local:SoundView DataContext="{Binding Sound}" />
+        </DockPanel>
+
+        <!-- Apariencia -->
+        <DockPanel IsVisible="{Binding ShowAppearance}">
+          <StackPanel Spacing="14" MaxWidth="520" HorizontalAlignment="Left" DataContext="{Binding Appearance}" x:DataType="local:AppearanceViewModel">
+            <TextBlock Text="Tema" FontWeight="Bold" />
+            <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" MinWidth="200" />
+            <TextBlock Text="Color de acento" FontWeight="Bold" />
+            <ComboBox ItemsSource="{Binding Accents}" SelectedItem="{Binding Accent}" MinWidth="200" />
+            <ToggleSwitch Content="Icono en la bandeja del sistema" IsChecked="{Binding TrayIcon}" />
+            <ToggleSwitch Content="Cerrar la ventana deja la música sonando en la bandeja" IsChecked="{Binding CloseToTray}" />
+          </StackPanel>
+        </DockPanel>
+
+        <!-- Visualizador -->
+        <DockPanel IsVisible="{Binding ShowVisualizer}">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" DataContext="{Binding Visual}" x:DataType="local:VisualizerViewModel">
+            <RadioButton Content="Espectro" IsChecked="{Binding !UseProjectM}" GroupName="vizmode" />
+            <RadioButton Content="projectM" IsChecked="{Binding UseProjectM}" GroupName="vizmode" />
+            <Button Classes="icon" Content="&#xE76B;" Command="{Binding PreviousPresetCommand}" IsVisible="{Binding UseProjectM}" ToolTip.Tip="Preset anterior" AutomationProperties.Name="Preset anterior" />
+            <Button Classes="icon" Content="&#xE76C;" Command="{Binding NextPresetCommand}" IsVisible="{Binding UseProjectM}" ToolTip.Tip="Preset siguiente" AutomationProperties.Name="Preset siguiente" />
+            <CheckBox Content="Cambiar solo" IsChecked="{Binding AutoChange}" IsVisible="{Binding UseProjectM}" />
+            <TextBlock Text="{Binding VizInfo}" Foreground="{DynamicResource PowerBayMuted}" FontSize="12" VerticalAlignment="Center" />
+          </StackPanel>
+          <Grid Margin="0,0,0,16">
+            <local:SpectrumControl Levels="{Binding Visual.Levels}" Peaks="{Binding Visual.Peaks}" IsVisible="{Binding !Visual.UseProjectM}" MinHeight="300" />
+            <Border Name="VizSlot" IsVisible="{Binding Visual.UseProjectM}" Background="Black" MinHeight="300" CornerRadius="20" ClipToBounds="True" />
+          </Grid>
+        </DockPanel>
+
+        <!-- Letras y marcadores -->
+        <DockPanel IsVisible="{Binding ShowLyrics}">
+          <TextBlock DockPanel.Dock="Top" Text="{Binding Lyrics.Info}" Foreground="{DynamicResource PowerBayMuted}" FontSize="12" Margin="0,0,0,10" TextWrapping="Wrap" />
+          <Grid ColumnDefinitions="*,250" ColumnSpacing="16" MinHeight="300">
+            <Grid Grid.Column="0">
+              <ListBox Name="LyricsList" Classes="lyrics" ItemsSource="{Binding Lyrics.Lines}" SelectedIndex="{Binding Lyrics.CurrentIndex}" Background="Transparent" IsVisible="{Binding Lyrics.HasSynced}">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="local:LyricItem"><TextBlock Text="{Binding Text}" FontSize="24" FontWeight="Bold" Margin="0,6" TextWrapping="Wrap" TextAlignment="Center" /></DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+              <ScrollViewer IsVisible="{Binding !Lyrics.HasSynced}"><TextBlock Text="{Binding Lyrics.Plain}" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" TextAlignment="Center" /></ScrollViewer>
+            </Grid>
+            <DockPanel Grid.Column="1">
+              <Button DockPanel.Dock="Top" Classes="pill text" Content="+  Marcar esta posición" Command="{Binding AddBookmarkCommand}" HorizontalAlignment="Stretch" Margin="0,0,0,8" />
+              <TextBlock DockPanel.Dock="Top" Text="Marcadores" FontWeight="Bold" Margin="4,0,0,6" />
+              <ListBox Name="BookmarkList" ItemsSource="{Binding Lyrics.Bookmarks}" Background="Transparent">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="local:BookmarkItem"><TextBlock Text="{Binding Text}" FontWeight="SemiBold" Margin="0,3" /></DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Grid>
+        </DockPanel>
+
+        <!-- Listas de la biblioteca -->
+        <DockPanel IsVisible="{Binding ShowLibrary}">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="10" Margin="0,0,0,10">
+            <Button Classes="pill" Content="&#xE8B1;" Command="{Binding ShuffleAllCommand}" ToolTip.Tip="Reproducir todo al azar" AutomationProperties.Name="Reproducir todo al azar" IsVisible="{Binding !ShowGroups}" />
+            <Button Classes="pill" Content="&#xE768;" Command="{Binding PlayAllCommand}" ToolTip.Tip="Reproducir todo" AutomationProperties.Name="Reproducir todo" IsVisible="{Binding !ShowGroups}" />
+            <TextBox Name="SearchBox" Classes="pillbox" Width="270" Text="{Binding SearchText}" PlaceholderText="Buscar…" />
+            <Button Classes="pill text" Name="AddFolderButton" Content="+  Carpeta" IsEnabled="{Binding !Scanning}" ToolTip.Tip="Agregar una carpeta de música" AutomationProperties.Name="Agregar una carpeta de música" />
+          </StackPanel>
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8" IsVisible="{Binding ShowPlaylistTools}">
+            <TextBox Classes="pillbox" Width="270" Text="{Binding NewPlaylistName}" PlaceholderText="Nombre de la nueva lista…" />
+            <Button Classes="pill text" Content="Crear lista" Command="{Binding CreatePlaylistCommand}" />
+          </StackPanel>
+          <TextBlock DockPanel.Dock="Top" Text="{Binding Status}" Foreground="{DynamicResource PowerBayMuted}" FontSize="12" Margin="4,0,0,6" IsVisible="{Binding Status.Length}" />
+
+          <Grid ColumnDefinitions="*,26">
+            <TextBlock Grid.Column="0" IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource PowerBayMuted}"
+                       Text="No hay nada para mostrar.&#10;Usá «+ Carpeta» para escanear tu música." />
+
+            <ListBox Grid.Column="0" Name="TrackList" SelectionMode="Multiple" ItemsSource="{Binding Tracks}" IsVisible="{Binding !ShowGroups}" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="local:TrackItem">
+                  <Grid ColumnDefinitions="80,*" Margin="0,4">
+                    <Border Width="68" Height="68" CornerRadius="14" ClipToBounds="True" Background="{DynamicResource PowerBayRaised}" HorizontalAlignment="Left">
+                      <Image Source="{Binding Thumb}" Stretch="UniformToFill" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Classes="row1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="row2" Text="{Binding Subtitle}" TextTrimming="CharacterEllipsis" />
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="&#xE8D6;" FontFamily="{StaticResource Glyphs}" FontSize="12" Foreground="{DynamicResource PowerBayText3}" VerticalAlignment="Center" />
+                        <TextBlock Classes="row3" Text="{Binding Meta}" />
+                      </StackPanel>
+                    </StackPanel>
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+
+            <ListBox Grid.Column="0" Name="GroupList" ItemsSource="{Binding Groups}" IsVisible="{Binding ShowGroups}" Background="Transparent">
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="lib:GroupRow">
+                  <Grid ColumnDefinitions="*,Auto" Margin="6,8">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Classes="row1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Classes="row2" Text="{Binding Extra}" IsVisible="{Binding Extra, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" Classes="row3" Text="{Binding Count}" VerticalAlignment="Center" Margin="12,0,6,0" />
+                  </Grid>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- índice A–Z -->
+            <ItemsControl Grid.Column="1" Name="AlphaBar" ItemsSource="{Binding Alphabet}" Margin="0,2,0,2" VerticalAlignment="Stretch" Background="Transparent">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="x:String">
+                  <TextBlock Text="{Binding}" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource PowerBayText2}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </Grid>
+        </DockPanel>
+      </DockPanel>
+
+      <!-- barra flotante: Biblioteca · Ecualizador · Buscar · Menú -->
+      <Border Grid.Row="1" Background="{DynamicResource PowerBayBar}" CornerRadius="34" Height="68" MaxWidth="560" Margin="22,10,14,18" BoxShadow="0 8 30 0 #66000000">
+        <Grid ColumnDefinitions="*,*,*,*" Margin="6">
+          <Button Grid.Column="0" Classes="tab" Classes.on="{Binding IsTabLibrary}" Command="{Binding GoHomeCommand}" ToolTip.Tip="Biblioteca" AutomationProperties.Name="Biblioteca">
+            <Viewbox Width="28" Height="28"><Canvas Width="24" Height="24"><Path Fill="{Binding $parent[Button].Foreground}" Data="M5.6,3 h3.3 a2.6,2.6 0 0 1 2.6,2.6 v3.3 a2.6,2.6 0 0 1 -2.6,2.6 h-3.3 a2.6,2.6 0 0 1 -2.6,-2.6 v-3.3 a2.6,2.6 0 0 1 2.6,-2.6 z M15.1,3 h3.3 a2.6,2.6 0 0 1 2.6,2.6 v3.3 a2.6,2.6 0 0 1 -2.6,2.6 h-3.3 a2.6,2.6 0 0 1 -2.6,-2.6 v-3.3 a2.6,2.6 0 0 1 2.6,-2.6 z M5.6,12.5 h3.3 a2.6,2.6 0 0 1 2.6,2.6 v3.3 a2.6,2.6 0 0 1 -2.6,2.6 h-3.3 a2.6,2.6 0 0 1 -2.6,-2.6 v-3.3 a2.6,2.6 0 0 1 2.6,-2.6 z M15.1,12.5 h3.3 a2.6,2.6 0 0 1 2.6,2.6 v3.3 a2.6,2.6 0 0 1 -2.6,2.6 h-3.3 a2.6,2.6 0 0 1 -2.6,-2.6 v-3.3 a2.6,2.6 0 0 1 2.6,-2.6 z" /></Canvas></Viewbox>
+          </Button>
+          <Button Grid.Column="1" Classes="tab" Classes.on="{Binding IsTabSound}" Command="{Binding OpenSoundCommand}" ToolTip.Tip="Ecualizador y sonido" AutomationProperties.Name="Ecualizador y sonido">
+            <Viewbox Width="28" Height="28"><Canvas Width="24" Height="24"><Path Fill="{Binding $parent[Button].Foreground}" Data="M3,18 a3.2,3.2 0 1 0 6.4,0 a3.2,3.2 0 1 0 -6.4,0 z M12.6,5 a2.1,2.1 0 0 1 2.1,2.1 v11.8 a2.1,2.1 0 0 1 -4.2,0 v-11.8 a2.1,2.1 0 0 1 2.1,-2.1 z M18.4,9.5 a2.1,2.1 0 0 1 2.1,2.1 v7.3 a2.1,2.1 0 0 1 -4.2,0 v-7.3 a2.1,2.1 0 0 1 2.1,-2.1 z" /></Canvas></Viewbox>
+          </Button>
+          <Button Grid.Column="2" Classes="tab" Classes.on="{Binding IsTabSearch}" Command="{Binding GoSearchCommand}" ToolTip.Tip="Buscar" AutomationProperties.Name="Buscar">
+            <Viewbox Width="28" Height="28"><Canvas Width="24" Height="24">
+              <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="3.2" Data="M17,10.5 a6.5,6.5 0 1 0 -13,0 a6.5,6.5 0 1 0 13,0 z" />
+              <Line StartPoint="15.5,15.5" EndPoint="21,21" Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="3.6" StrokeLineCap="Round" />
+            </Canvas></Viewbox>
+          </Button>
+          <Button Grid.Column="3" Classes="tab" Classes.on="{Binding IsTabMenu}" Command="{Binding GoMenuCommand}" ToolTip.Tip="Menú" AutomationProperties.Name="Menú">
+            <Viewbox Width="28" Height="28"><Canvas Width="24" Height="24"><Path Fill="{Binding $parent[Button].Foreground}" Data="M4.8,4.6 h14.4 a1.8,1.8 0 0 1 0,3.6 h-14.4 a1.8,1.8 0 0 1 0,-3.6 z M4.8,10.2 h14.4 a1.8,1.8 0 0 1 0,3.6 h-14.4 a1.8,1.8 0 0 1 0,-3.6 z M4.8,15.8 h14.4 a1.8,1.8 0 0 1 0,3.6 h-14.4 a1.8,1.8 0 0 1 0,-3.6 z" /></Canvas></Viewbox>
+          </Button>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- ===== Cola ===== -->
+    <Border Grid.Column="2" Width="320" Background="{DynamicResource PowerBayPanel}" IsVisible="{Binding ShowQueue}" Padding="12,16">
+      <DockPanel>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="6,0,0,10">
+          <TextBlock Text="Cola" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" />
+          <Button Grid.Column="1" Classes="pill text" Height="38" Content="Vaciar" Command="{Binding ClearQueueCommand}" ToolTip.Tip="Quita todo menos lo que suena" AutomationProperties.Name="Quita todo menos lo que suena" />
+        </Grid>
+        <ListBox Name="QueueList" ItemsSource="{Binding Queue}" Background="Transparent">
+          <ListBox.ItemTemplate>
+            <DataTemplate x:DataType="local:TrackItem">
+              <Grid ColumnDefinitions="52,*" Margin="0,3">
+                <Border Width="44" Height="44" CornerRadius="10" ClipToBounds="True" Background="{DynamicResource PowerBayRaised}" HorizontalAlignment="Left">
+                  <Image Source="{Binding Thumb}" Stretch="UniformToFill" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Classes="row1" FontSize="15" Text="{Binding Title}" TextTrimming="CharacterEllipsis" />
+                  <TextBlock Classes="row2" FontSize="13" Text="{Binding Artist}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

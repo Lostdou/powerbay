@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace vibra {
+namespace powerbay {
 
 inline void fft(float* re, float* im, size_t n) {
     static const std::vector<float> tw = [] {   // cos/sin de 2*pi*k/4096, k < 2048 (n <= 4096)
@@ -34,4 +34,4 @@ inline void fft(float* re, float* im, size_t n) {
     }
 }
 
-}  // namespace vibra
+}  // namespace powerbay
