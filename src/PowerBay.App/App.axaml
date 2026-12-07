@@ -22,6 +22,24 @@
     <FluentTheme />
 
     <!-- Botón de icono plano (glifos Segoe) -->
+    <!-- Movimiento: ~100-270 ms, desaceleración; pulsación = escala 0.94 -->
+    <Style Selector="Button.icon, Button.pill, Button.chip, Button.over, Button.tab, Button.transport">
+      <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.10" Easing="CubicEaseOut" />
+          <DoubleTransition Property="Opacity" Duration="0:0:0.15" Easing="CubicEaseOut" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="Button.icon:pressed, Button.pill:pressed, Button.chip:pressed, Button.over:pressed, Button.tab:pressed, Button.transport:pressed">
+      <Setter Property="RenderTransform" Value="scale(0.94)" />
+    </Style>
+    <Style Selector="Button.pill /template/ ContentPresenter#PART_ContentPresenter, Button.chip /template/ ContentPresenter#PART_ContentPresenter, Button.over /template/ ContentPresenter#PART_ContentPresenter, Button.tab /template/ ContentPresenter#PART_ContentPresenter, Button.transport /template/ ContentPresenter#PART_ContentPresenter, ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Transitions">
+        <Transitions><BrushTransition Property="Background" Duration="0:0:0.14" /></Transitions>
+      </Setter>
+    </Style>
     <Style Selector="Button.icon">
       <Setter Property="FontFamily" Value="{StaticResource Glyphs}" />
       <Setter Property="FontSize" Value="18" />

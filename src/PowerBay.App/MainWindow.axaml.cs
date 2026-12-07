@@ -28,7 +28,12 @@ public partial class MainWindow : Window
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not MainViewModel vm) return;
-            vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.ShowVisualizer)) SyncViz(); };
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MainViewModel.ShowVisualizer)) SyncViz();
+                if (e.PropertyName is nameof(MainViewModel.ShowHome) or nameof(MainViewModel.ShowMenu) or nameof(MainViewModel.ShowSound)
+                    or nameof(MainViewModel.ShowAppearance) or nameof(MainViewModel.ShowVisualizer) or nameof(MainViewModel.SelectedNav)) PageEnter();
+            };
             vm.Visual.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(VisualizerViewModel.UseProjectM)) SyncViz(); };
         };
         // El seek se aplica al soltar, no mientras se arrastra (el valor sigue a la posición real si no).
@@ -118,6 +123,29 @@ public partial class MainWindow : Window
         f.Items.Add(new Separator());
         Add("Desactivar", -1);
         SleepButton.Flyout = f;
+    }
+
+    // Cambio de página: el contenido entra con fundido y un deslizamiento corto hacia arriba (~220 ms, desacelera).
+    private bool _enterQueued;
+    private void PageEnter()
+    {
+        if (_enterQueued) return;
+        _enterQueued = true;   // varias propiedades cambian a la vez: una sola animación
+        Page.Transitions ??= new Avalonia.Animation.Transitions
+        {
+            new Avalonia.Animation.DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(220), Easing = new Avalonia.Animation.Easings.CubicEaseOut() },
+            new Avalonia.Animation.TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(220), Easing = new Avalonia.Animation.Easings.CubicEaseOut() },
+        };
+        var from = Avalonia.Media.Transformation.TransformOperations.Parse("translateY(22px)");
+        var to = Avalonia.Media.Transformation.TransformOperations.Parse("translateY(0px)");
+        var t = Page.Transitions; Page.Transitions = null;   // salto inicial sin animar
+        Page.Opacity = 0; Page.RenderTransform = from;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _enterQueued = false;
+            Page.Transitions = t;
+            Page.Opacity = 1; Page.RenderTransform = to;
+        }, Avalonia.Threading.DispatcherPriority.Background);
     }
 
     private ProjectMHost? _host;

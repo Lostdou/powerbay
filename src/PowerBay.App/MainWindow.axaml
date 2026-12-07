@@ -112,7 +112,7 @@
 
     <!-- ===== Contenido: biblioteca / sonido / ... + barra flotante de pestañas ===== -->
     <Grid Grid.Column="1" RowDefinitions="*,Auto">
-      <DockPanel Grid.Row="0" Margin="26,16,8,0">
+      <DockPanel Name="Page" Grid.Row="0" Margin="26,16,8,0">
 
         <!-- cabecera común -->
         <StackPanel DockPanel.Dock="Top" Spacing="12" Margin="0,0,0,12">

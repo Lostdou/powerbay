@@ -179,3 +179,9 @@ Criterios de aceptación (gapless sin hueco, scan 10 000 < 60 s, seek ±10 ms, E
 - Controles propios: `WaveformControl` (barras + seek por clic/arrastre/teclado), `EqFader`, `Knob`. Teclado: flechas en faders/perillas/barra, doble clic restablece. Miniaturas de portada por álbum con caché (`CoverCache`).
 - Accesibilidad aplicada de las guías web: nombre accesible en botones de icono, foco visible por teclado en controles propios, placeholders con «…», números tabulares en tiempos.
 - Sin hacer: temporizador de sueño, me gusta/no me gusta, "Más reproducidas/Mejor valoradas/Marcadores" como categorías, versión móvil.
+
+## Movimiento y visualizaciones (PowerBay)
+
+- Animaciones: transición de página 220 ms cubic-out, escala 0.94 al pulsar.
+- Visualizador projectM: 3 presets propios en `data/presets` (ver `data/presets/README.md`). El core pasa cada carpeta de presets y su subcarpeta `textures` a `projectm_set_texture_search_paths`.
+- UI: se mantiene Avalonia (MAUI en Windows es WinUI 3: no aporta a una UI dibujada a medida y pierde portabilidad).
