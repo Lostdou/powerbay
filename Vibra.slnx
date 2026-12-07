@@ -2,5 +2,7 @@
   <Project Path="src/Core.Interop/Core.Interop.csproj" />
   <Project Path="src/Smoke/Smoke.csproj" />
   <Project Path="src/Vibra.Library/Vibra.Library.csproj" />
+  <Project Path="src/Vibra.Playback/Vibra.Playback.csproj" />
   <Project Path="tests/Vibra.Library.Tests/Vibra.Library.Tests.csproj" />
+  <Project Path="tests/Vibra.Playback.Tests/Vibra.Playback.Tests.csproj" />
 </Solution>

@@ -1,0 +1,135 @@
+using Vibra.Interop;
+using Vibra.Library;
+using Vibra.Playback;
+
+namespace Vibra.Playback.Tests;
+
+sealed class FakeEngine : IAudioEngine
+{
+    public int Serial, NextSerial, Counter;
+    public string? Path, NextPath;
+    public TimeSpan Pos;
+    public PlayerState St = PlayerState.Idle;
+    public HashSet<string> Broken = [];
+    public int Open(string path, TimeSpan? s = null, TimeSpan? e = null)
+    {
+        if (Broken.Contains(path)) throw new VibraException("no abre " + path, -1);
+        Path = path; Serial = ++Counter; NextSerial = 0; NextPath = null; Pos = TimeSpan.Zero; St = PlayerState.Paused; return Serial;
+    }
+    public int SetNext(string path, TimeSpan? s = null, TimeSpan? e = null)
+    {
+        if (Broken.Contains(path)) throw new VibraException("no abre " + path, -1);
+        NextPath = path; return NextSerial = ++Counter;
+    }
+    public void ClearNext() { NextPath = null; NextSerial = 0; }
+    public void Play() => St = PlayerState.Playing;
+    public void Pause() => St = PlayerState.Paused;
+    public void Seek(TimeSpan to) => Pos = to;
+    public float Volume { set { } }
+    public PlaybackPosition? Now => Serial == 0 ? null : new(Serial, Pos, TimeSpan.FromMinutes(3));
+    public PlayerState State => St;
+    // El core encadenó la siguiente sin hueco.
+    public void Gapless() { Serial = NextSerial; Path = NextPath; NextSerial = 0; NextPath = null; Pos = TimeSpan.Zero; }
+}
+
+public class PlaybackTests
+{
+    static TrackRow T(int i) => new(i, $"t{i}.flac", $"Song {i}", "A", "B", null, null, null, i, 1, 180_000, "flac", 44100, 16, 2, null, 0, null, 0, 0, 1, 1, null, null, null, null);
+    static List<TrackRow> Tracks(int n) => Enumerable.Range(1, n).Select(T).ToList();
+
+    [Fact]
+    public void Queue_order_repeat_and_shuffle()
+    {
+        var q = new PlayQueue(new Random(1));
+        q.Set(Tracks(4), 1);
+        Assert.Equal(2, q.Current!.Id);
+        Assert.Equal(3, q.PeekNext()!.Id);
+        q.MoveTo(3);
+        Assert.Null(q.PeekNext());              // Off: fin de cola
+        q.Repeat = RepeatMode.All;
+        Assert.Equal(1, q.PeekNext()!.Id);      // All: vuelve al principio
+        q.Repeat = RepeatMode.One;
+        Assert.Equal(4, q.PeekNext()!.Id);
+        Assert.True(q.AdvanceAuto()); Assert.Equal(4, q.Current!.Id);   // One: no se mueve solo
+
+        q.Repeat = RepeatMode.Off;
+        q.Shuffle = true;
+        Assert.Equal(4, q.Current!.Id);         // la actual no cambia al activar shuffle
+        Assert.Equal(0, q.Position);            // y queda primera
+        Assert.Equal([1, 2, 3, 4], q.Items.Select(t => (int)t.Id).Order());   // misma pista, solo otro orden
+        q.Shuffle = false;
+        Assert.Equal(4, q.Current!.Id);
+        Assert.Equal([1, 2, 3, 4], q.Items.Select(t => (int)t.Id));
+    }
+
+    [Fact]
+    public void Queue_remove_keeps_current()
+    {
+        var q = new PlayQueue(); q.Set(Tracks(5), 2);   // actual = 3
+        q.RemoveAt(0);                                  // quitar antes de la actual
+        Assert.Equal(3, q.Current!.Id);
+        q.PlayNext(T(9));
+        Assert.Equal(9, q.PeekNext()!.Id);
+        Assert.True(q.RemoveAt(q.Position));            // quitar la actual: pasa a la siguiente en esa posición
+        Assert.Equal(9, q.Current!.Id);
+    }
+
+    [Fact]
+    public void Gapless_advance_by_serial_and_preload()
+    {
+        var e = new FakeEngine(); var played = new List<long>(); var changed = new List<long?>();
+        var c = new PlaybackController(e, played.Add); c.TrackChanged += t => changed.Add(t?.Id);
+        c.Play(Tracks(3));
+        Assert.Equal("t1.flac", e.Path); Assert.Equal("t2.flac", e.NextPath);   // precargó la siguiente
+
+        e.Pos = TimeSpan.FromSeconds(40); c.Tick();
+        Assert.Equal([1L], played);                                          // contó la reproducción pasados 30 s
+        e.Gapless(); c.Tick();
+        Assert.Equal(2, c.Current!.Id); Assert.Equal("t3.flac", e.NextPath); // avanzó y precargó la que sigue
+        e.Gapless(); c.Tick();
+        Assert.Equal(3, c.Current!.Id); Assert.Null(e.NextPath);             // última: sin siguiente
+        Assert.Equal([1L, 2L, 3L], changed.Select(x => x!.Value));
+        e.St = PlayerState.Ended; c.Tick();
+        Assert.False(c.IsPlaying);
+    }
+
+    [Fact]
+    public void Next_previous_and_failures()
+    {
+        var e = new FakeEngine(); var c = new PlaybackController(e);
+        c.Play(Tracks(4));
+        Assert.True(c.Next()); Assert.Equal("t2.flac", e.Path);
+        e.Pos = TimeSpan.FromSeconds(10);
+        Assert.True(c.Previous()); Assert.Equal(TimeSpan.Zero, e.Pos); Assert.Equal("t2.flac", e.Path);   // >3 s: reinicia
+        Assert.True(c.Previous()); Assert.Equal("t1.flac", e.Path);
+
+        e.Broken.Add("t3.flac");                       // pista ilegible: se salta
+        c.JumpTo(1);
+        e.Pos = TimeSpan.FromSeconds(1);
+        Assert.True(c.Next());
+        Assert.Equal("t4.flac", e.Path);
+    }
+
+    [Fact]
+    public void Ended_without_gapless_falls_back_to_next()
+    {
+        var e = new FakeEngine(); var c = new PlaybackController(e);
+        e.Broken.Add("t2.flac");                       // la precarga de t2 falla
+        c.Play(Tracks(3));
+        Assert.Null(e.NextPath);
+        e.Broken.Clear(); e.St = PlayerState.Ended;
+        c.Tick();
+        Assert.Equal(2, c.Current!.Id); Assert.Equal("t2.flac", e.Path); Assert.True(c.IsPlaying);
+    }
+
+    [Fact]
+    public void Repeat_one_loops_same_track()
+    {
+        var e = new FakeEngine(); var c = new PlaybackController(e);
+        c.Queue.Repeat = RepeatMode.One;
+        c.Play(Tracks(2));
+        Assert.Equal("t1.flac", e.NextPath);
+        e.Gapless(); c.Tick();
+        Assert.Equal(1, c.Current!.Id);
+    }
+}

@@ -13,7 +13,7 @@ public sealed class VibraException(string message, int code) : Exception(message
 public readonly record struct PlaybackPosition(int Serial, TimeSpan Position, TimeSpan Duration);
 
 /// <summary>Reproductor sobre el core nativo. Un hilo cualquiera puede llamar; el audio corre en el core.</summary>
-public sealed class Player : IDisposable
+public sealed class Player : IAudioEngine, IDisposable
 {
     private IntPtr _h;
 
