@@ -9,12 +9,23 @@ public sealed class SpectrumControl : Control
 {
     public static readonly StyledProperty<IReadOnlyList<double>?> LevelsProperty = AvaloniaProperty.Register<SpectrumControl, IReadOnlyList<double>?>(nameof(Levels));
     public static readonly StyledProperty<IReadOnlyList<double>?> PeaksProperty = AvaloniaProperty.Register<SpectrumControl, IReadOnlyList<double>?>(nameof(Peaks));
-    private static readonly IBrush Bar = new LinearGradientBrush
+    private IBrush _bar = Brushes.Transparent, _cap = Brushes.White;
+
+    private void Rebuild()
     {
-        StartPoint = new RelativePoint(0, 1, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-        GradientStops = [new GradientStop(Color.Parse("#5B4BDB"), 0), new GradientStop(Color.Parse("#B7A6FF"), 0.7), new GradientStop(Color.Parse("#F2C0FF"), 1)],
-    };
-    private static readonly IBrush Cap = new SolidColorBrush(Color.Parse("#E6DEFF"));
+        var a = ThemeService.Accent;
+        Color Mix(Color c, Color d, double t) => Color.FromRgb((byte)(c.R + (d.R - c.R) * t), (byte)(c.G + (d.G - c.G) * t), (byte)(c.B + (d.B - c.B) * t));
+        _bar = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 1, RelativeUnit.Relative), EndPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            GradientStops = [new GradientStop(Mix(a, Colors.Black, 0.25), 0), new GradientStop(Mix(a, Colors.White, 0.4), 0.7), new GradientStop(Mix(a, Colors.White, 0.75), 1)],
+        };
+        _cap = new SolidColorBrush(Mix(a, Colors.White, 0.85));
+        InvalidateVisual();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) { base.OnAttachedToVisualTree(e); ThemeService.Changed += Rebuild; Rebuild(); }
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { ThemeService.Changed -= Rebuild; base.OnDetachedFromVisualTree(e); }
 
     static SpectrumControl() => AffectsRender<SpectrumControl>(LevelsProperty, PeaksProperty);
 
@@ -30,8 +41,8 @@ public sealed class SpectrumControl : Control
         for (var i = 0; i < lv.Count; i++)
         {
             var bh = Math.Clamp(lv[i], 0, 1) * h;
-            ctx.DrawRectangle(Bar, null, new Rect(i * slot + 1, h - bh, bw, bh));
-            if (Peaks is { } pk && i < pk.Count) ctx.DrawRectangle(Cap, null, new Rect(i * slot + 1, h - Math.Clamp(pk[i], 0, 1) * h - 2, bw, 2));
+            ctx.DrawRectangle(_bar, null, new Rect(i * slot + 1, h - bh, bw, bh));
+            if (Peaks is { } pk && i < pk.Count) ctx.DrawRectangle(_cap, null, new Rect(i * slot + 1, h - Math.Clamp(pk[i], 0, 1) * h - 2, bw, 2));
         }
     }
 }

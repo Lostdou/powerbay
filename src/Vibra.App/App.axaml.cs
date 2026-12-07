@@ -22,7 +22,12 @@ public sealed class App : Application
             desktop.MainWindow = new MainWindow { DataContext = vm };
             SmtcService? smtc = null;
             try { smtc = new SmtcService(vm); } catch { /* sin SMTC (p. ej. Windows N sin Media Feature Pack): la app sigue */ }
-            desktop.Exit += (_, _) => { smtc?.Dispose(); vm.Dispose(); };
+            var tray = new TrayService(vm, desktop);
+            desktop.MainWindow.Closing += (_, e) =>
+            {
+                if (vm.Appearance.CloseToTray && !TrayService.Exiting) { e.Cancel = true; desktop.MainWindow.Hide(); }
+            };
+            desktop.Exit += (_, _) => { tray.Dispose(); smtc?.Dispose(); vm.Dispose(); };
             // --section <Songs|Albums|…|Sound>: abre esa sección (atajo para pruebas)
             var si = Array.IndexOf(desktop.Args ?? [], "--section");
             if (si >= 0 && si + 1 < desktop.Args!.Length && vm.Nav.FirstOrDefault(n => n.Section.ToString() == desktop.Args[si + 1]) is { } nav) vm.SelectedNav = nav;

@@ -2,6 +2,20 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="Vibra.App.App"
              RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <SolidColorBrush x:Key="VibraBg" Color="#0F1115" />
+    <SolidColorBrush x:Key="VibraPanel" Color="#14171D" />
+    <SolidColorBrush x:Key="VibraBar" Color="#171B22" />
+    <SolidColorBrush x:Key="VibraBorder" Color="#232833" />
+    <SolidColorBrush x:Key="VibraRaised" Color="#1D222B" />
+    <SolidColorBrush x:Key="VibraRaised2" Color="#2A303C" />
+    <SolidColorBrush x:Key="VibraAccent" Color="#7C5CFF" />
+    <SolidColorBrush x:Key="VibraAccentHover" Color="#957AFF" />
+    <SolidColorBrush x:Key="VibraAccentText" Color="#B7A6FF" />
+    <SolidColorBrush x:Key="VibraText2" Color="#9AA3B2" />
+    <SolidColorBrush x:Key="VibraText3" Color="#6B7280" />
+    <SolidColorBrush x:Key="VibraMuted" Color="#8B93A1" />
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
     <Style Selector="Button.icon">
@@ -15,18 +29,18 @@
       <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
     <Style Selector="Button.icon.accent">
-      <Setter Property="Background" Value="#7C5CFF" />
+      <Setter Property="Background" Value="{DynamicResource VibraAccent}" />
       <Setter Property="CornerRadius" Value="22" />
       <Setter Property="Foreground" Value="White" />
     </Style>
     <Style Selector="Button.icon.accent /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#7C5CFF" />
+      <Setter Property="Background" Value="{DynamicResource VibraAccent}" />
     </Style>
     <Style Selector="Button.icon.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-      <Setter Property="Background" Value="#957AFF" />
+      <Setter Property="Background" Value="{DynamicResource VibraAccentHover}" />
     </Style>
     <Style Selector="Button.icon.on">
-      <Setter Property="Foreground" Value="#B7A6FF" />
+      <Setter Property="Foreground" Value="{DynamicResource VibraAccentText}" />
     </Style>
   </Application.Styles>
 </Application>

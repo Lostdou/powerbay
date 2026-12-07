@@ -80,6 +80,15 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
         return new VizHandle(v);
     }
 
+    /// <summary>Picos (0..1) de <paramref name="buckets"/> tramos iguales de la pista. Bloquea mientras decodifica: llamar desde un hilo de fondo.</summary>
+    public static float[] Waveform(string path, int buckets, TimeSpan? start = null, TimeSpan? end = null)
+    {
+        var peaks = new float[buckets];
+        var rc = NativeCore.Waveform(path, Ms(start, 0), Ms(end, -1), buckets, peaks);
+        if (rc < 0) throw new VibraException($"Error al calcular la forma de onda (código {rc})", rc);
+        return peaks;
+    }
+
     public IReadOnlyList<string> Devices()
     {
         var n = NativeCore.OutputCount(H);

@@ -17,6 +17,13 @@ public partial class MainWindow : Window
         GroupList.DoubleTapped += (_, _) => { if (GroupList.SelectedItem is GroupRow g) Vm.OpenGroup(g); };
         QueueList.DoubleTapped += (_, _) => { if (QueueList.SelectedIndex >= 0) Vm.PlayQueueAt(QueueList.SelectedIndex); };
         AddFolderButton.Click += OnAddFolder;
+        BuildMenus();
+        BookmarkList.DoubleTapped += (_, _) => { if (BookmarkList.SelectedItem is BookmarkItem b) Vm.SeekToBookmark(b); };
+        DataContextChanged += (_, _) =>
+        {
+            if (DataContext is MainViewModel m)   // la línea activa de la letra siempre a la vista
+                m.Lyrics.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(LyricsViewModel.CurrentIndex) && m.Lyrics.CurrentIndex >= 0) LyricsList.ScrollIntoView(m.Lyrics.CurrentIndex); };
+        };
         DataContextChanged += (_, _) =>
         {
             if (DataContext is not MainViewModel vm) return;
@@ -26,6 +33,55 @@ public partial class MainWindow : Window
         // El seek se aplica al soltar, no mientras se arrastra (el valor sigue a la posición real si no).
         SeekSlider.AddHandler(PointerPressedEvent, (_, _) => Vm.Seeking = true, RoutingStrategies.Tunnel, handledEventsToo: true);
         SeekSlider.AddHandler(PointerReleasedEvent, (_, _) => { Vm.SeekTo(SeekSlider.Value); Vm.Seeking = false; }, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    // Menús contextuales: los de "Agregar a lista" se rearman al abrirse para reflejar las listas existentes.
+    private void BuildMenus()
+    {
+        var tracks = new ContextMenu();
+        var next = new MenuItem { Header = "Reproducir a continuación" };
+        var enq = new MenuItem { Header = "Agregar a la cola" };
+        var toList = new MenuItem { Header = "Agregar a lista" };
+        var fromList = new MenuItem { Header = "Quitar de esta lista" };
+        var tags = new MenuItem { Header = "Editar etiquetas…" };
+        IEnumerable<TrackItem> Sel() => TrackList.SelectedItems?.OfType<TrackItem>().ToList() ?? [];
+        next.Click += (_, _) => Vm.PlayNextTracks(Sel());
+        enq.Click += (_, _) => Vm.EnqueueTracks(Sel());
+        fromList.Click += (_, _) => { if (TrackList.SelectedItem is TrackItem t) Vm.RemoveFromPlaylist(t); };
+        tags.Click += async (_, _) => { if (TrackList.SelectedItem is TrackItem t) { if (await new TagEditorWindow(t.Row).ShowDialog<bool>(this)) Vm.Refresh(); } };
+        tracks.Items.Add(next); tracks.Items.Add(enq); tracks.Items.Add(toList); tracks.Items.Add(fromList); tracks.Items.Add(new Separator()); tracks.Items.Add(tags);
+        tracks.Opening += (_, _) =>
+        {
+            fromList.IsVisible = Vm.InPlaylist;
+            toList.Items.Clear();
+            foreach (var p in Vm.PlaylistList())
+            {
+                var mi = new MenuItem { Header = p.Name };
+                var id = p.Id;
+                mi.Click += (_, _) => Vm.AddToPlaylist(id, Sel());
+                toList.Items.Add(mi);
+            }
+            if (toList.Items.Count > 0) toList.Items.Add(new Separator());
+            var nw = new MenuItem { Header = "Lista nueva con estas pistas" };
+            nw.Click += (_, _) => { var n = $"Lista {DateTime.Now:yyyy-MM-dd HH:mm}"; Vm.AddToPlaylist(Vm.CreatePlaylistNamed(n), Sel()); };
+            toList.Items.Add(nw);
+        };
+        TrackList.ContextMenu = tracks;
+
+        var q = new ContextMenu();
+        var up = new MenuItem { Header = "Subir" }; var down = new MenuItem { Header = "Bajar" }; var rm = new MenuItem { Header = "Quitar de la cola" };
+        up.Click += (_, _) => { var i = QueueList.SelectedIndex; if (i > 0) { Vm.MoveInQueue(i, -1); QueueList.SelectedIndex = i - 1; } };
+        down.Click += (_, _) => { var i = QueueList.SelectedIndex; if (i >= 0 && i < Vm.Queue.Count - 1) { Vm.MoveInQueue(i, 1); QueueList.SelectedIndex = i + 1; } };
+        rm.Click += (_, _) => { if (QueueList.SelectedIndex >= 0) Vm.RemoveFromQueue(QueueList.SelectedIndex); };
+        q.Items.Add(up); q.Items.Add(down); q.Items.Add(rm);
+        QueueList.ContextMenu = q;
+
+        var g = new ContextMenu();
+        var del = new MenuItem { Header = "Eliminar lista" };
+        del.Click += (_, _) => { if (GroupList.SelectedItem is GroupRow r) Vm.DeletePlaylist(r); };
+        g.Items.Add(del);
+        g.Opening += (_, e) => { if (!Vm.ShowPlaylistTools) e.Cancel = true; };
+        GroupList.ContextMenu = g;
     }
 
     private ProjectMHost? _host;

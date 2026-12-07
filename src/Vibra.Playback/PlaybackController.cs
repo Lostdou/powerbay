@@ -66,6 +66,33 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
     /// <summary>Cambia repetir/aleatorio/quitar y vuelve a precargar la siguiente según el nuevo orden.</summary>
     public void QueueChanged() { if (Queue.Current is not null) PreloadNext(); }
 
+    // ---- edición de la cola ----
+    /// <summary>Al final de la cola; si estaba vacía empieza a sonar.</summary>
+    public void Enqueue(TrackRow t)
+    {
+        if (Queue.Count == 0) { Play([t]); return; }
+        Queue.Add(t); PreloadNext();
+    }
+
+    public void PlayNext(TrackRow t)
+    {
+        if (Queue.Count == 0) { Play([t]); return; }
+        Queue.PlayNext(t); PreloadNext();
+    }
+
+    /// <summary>Quita de la cola; si era la que suena, pasa a la siguiente (o se detiene si no queda nada).</summary>
+    public void RemoveAt(int orderPos)
+    {
+        var wasPlaying = IsPlaying;
+        if (!Queue.RemoveAt(orderPos)) { PreloadNext(); return; }
+        if (Queue.Current is null) { SetPlaying(false); TrackChanged?.Invoke(null); return; }
+        if (OpenCurrent()) SetPlaying(wasPlaying);
+    }
+
+    public void Move(int from, int to) { if (Queue.Move(from, to)) PreloadNext(); }
+
+    public void ClearQueue() { Queue.KeepCurrentOnly(); PreloadNext(); }
+
     public void Tick()
     {
         if (engine.Now is not { } now) return;

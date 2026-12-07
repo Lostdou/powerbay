@@ -41,6 +41,7 @@ internal static partial class NativeCore
     [LibraryImport(Lib, EntryPoint = "vibra_viz_set_options")] internal static partial int VizSetOptions(IntPtr viz, int autoChangeS, int shuffle);
     [LibraryImport(Lib, EntryPoint = "vibra_viz_preset_name")] internal static unsafe partial int VizPresetName(IntPtr viz, byte* buf, int cap);
     [LibraryImport(Lib, EntryPoint = "vibra_viz_preset_count")] internal static partial int VizPresetCount(IntPtr viz);
+    [LibraryImport(Lib, EntryPoint = "vibra_waveform", StringMarshalling = StringMarshalling.Utf8)] internal static partial int Waveform(string path, long startMs, long endMs, int buckets, Span<float> peaks);
     [LibraryImport(Lib, EntryPoint = "vibra_last_error")] internal static partial IntPtr LastError(IntPtr p);
 
     [StructLayout(LayoutKind.Sequential)] internal struct NativeBand { public int Type; public float Freq, Q, GainDb; }

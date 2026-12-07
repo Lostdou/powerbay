@@ -16,7 +16,7 @@ extern "C" {
 #  define VIBRA_API __attribute__((visibility("default")))
 #endif
 
-#define VIBRA_ABI_VERSION 7
+#define VIBRA_ABI_VERSION 8
 
 enum { VIBRA_OK = 0, VIBRA_E_OPEN = -1, VIBRA_E_FORMAT = -2, VIBRA_E_DEVICE = -3, VIBRA_E_ARG = -4, VIBRA_E_RATE = -5 };
 enum { VIBRA_STATE_IDLE = 0, VIBRA_STATE_PLAYING = 1, VIBRA_STATE_PAUSED = 2, VIBRA_STATE_ENDED = 3 };
@@ -93,6 +93,11 @@ VIBRA_API int vibra_viz_step(vibra_viz*, int dir /* 1 siguiente, -1 anterior */,
 VIBRA_API int vibra_viz_set_options(vibra_viz*, int auto_change_s, int shuffle);
 VIBRA_API int vibra_viz_preset_name(vibra_viz*, char* utf8_buf, int cap);
 VIBRA_API int vibra_viz_preset_count(const vibra_viz*);
+
+/* ---- Forma de onda (waveseek) ---- */
+/* Decodifica el archivo (o el rango [start_ms,end_ms) de una pista CUE) y escribe en 'out' el pico absoluto (0..1) de cada uno de 'buckets'
+ * tramos iguales. No necesita reproductor; bloquea hasta terminar (llamar desde un hilo de fondo). Devuelve buckets o un error negativo. */
+VIBRA_API int vibra_waveform(const char* utf8_path, int64_t start_ms, int64_t end_ms, int buckets, float* out);
 
 VIBRA_API const char* vibra_last_error(const vibra_player*);
 

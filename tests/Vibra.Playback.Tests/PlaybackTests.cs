@@ -133,6 +133,38 @@ public class PlaybackTests
         e.Gapless(); c.Tick();
         Assert.Equal(1, c.Current!.Id);
     }
+
+    [Fact]
+    public void Edicion_de_cola()
+    {
+        var e = new FakeEngine(); var c = new PlaybackController(e);
+        c.Play(Tracks(4), 1);                       // suena t2; siguiente t3
+        Assert.Equal("t3.flac", e.NextPath);
+
+        c.Enqueue(T(9));
+        Assert.Equal([1, 2, 3, 4, 9], c.Queue.Items.Select(t => (int)t.Id));
+        c.PlayNext(T(8));
+        Assert.Equal([1, 2, 8, 3, 4, 9], c.Queue.Items.Select(t => (int)t.Id));
+        Assert.Equal("t8.flac", e.NextPath);
+
+        c.Move(5, 2);                               // t9 delante de t8; la actual (t2) no cambia
+        Assert.Equal([1, 2, 9, 8, 3, 4], c.Queue.Items.Select(t => (int)t.Id));
+        Assert.Equal(2, c.Queue.Current!.Id);
+        Assert.Equal("t9.flac", e.NextPath);
+
+        c.RemoveAt(2);                              // quita t9 (la siguiente): se vuelve a precargar
+        Assert.Equal("t8.flac", e.NextPath);
+        c.RemoveAt(c.Queue.Position);               // quita la actual: pasa a t8 sin dejar de sonar si sonaba
+        Assert.Equal("t8.flac", e.Path); Assert.Equal(8, c.Queue.Current!.Id);
+
+        c.ClearQueue();
+        Assert.Equal([8], c.Queue.Items.Select(t => (int)t.Id));
+        Assert.Null(e.NextPath);
+        c.RemoveAt(0);
+        Assert.Null(c.Queue.Current);
+        c.Enqueue(T(5));                            // cola vacía: empieza a sonar
+        Assert.Equal("t5.flac", e.Path); Assert.True(c.IsPlaying);
+    }
 }
 
 public class ReplayGainPassTests

@@ -20,29 +20,29 @@
           <Button Grid.Column="2" Content="Eliminar" Command="{Binding DeletePresetCommand}" IsEnabled="{Binding CanDelete}" />
         </Grid>
 
-        <Border Background="#14171D" CornerRadius="8" Padding="12">
+        <Border Background="{DynamicResource VibraPanel}" CornerRadius="8" Padding="12">
           <Grid ColumnDefinitions="Auto,*">
             <StackPanel Grid.Column="0" VerticalAlignment="Stretch" Margin="0,0,10,0">
-              <TextBlock Text="+15" FontSize="10" Foreground="#6B7280" />
-              <TextBlock Text="0 dB" FontSize="10" Foreground="#6B7280" Margin="0,64,0,0" />
-              <TextBlock Text="−15" FontSize="10" Foreground="#6B7280" Margin="0,64,0,0" />
+              <TextBlock Text="+15" FontSize="10" Foreground="{DynamicResource VibraText3}" />
+              <TextBlock Text="0 dB" FontSize="10" Foreground="{DynamicResource VibraText3}" Margin="0,64,0,0" />
+              <TextBlock Text="−15" FontSize="10" Foreground="{DynamicResource VibraText3}" Margin="0,64,0,0" />
             </StackPanel>
             <Canvas Grid.Column="1" Width="560" Height="170" HorizontalAlignment="Left" ClipToBounds="True">
-              <Line StartPoint="0,85" EndPoint="560,85" Stroke="#2A303C" StrokeThickness="1" />
-              <Line StartPoint="0,42" EndPoint="560,42" Stroke="#1D222B" StrokeThickness="1" />
-              <Line StartPoint="0,128" EndPoint="560,128" Stroke="#1D222B" StrokeThickness="1" />
-              <Polyline Points="{Binding Curve}" Stroke="#B7A6FF" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
+              <Line StartPoint="0,85" EndPoint="560,85" Stroke="{DynamicResource VibraRaised2}" StrokeThickness="1" />
+              <Line StartPoint="0,42" EndPoint="560,42" Stroke="{DynamicResource VibraRaised}" StrokeThickness="1" />
+              <Line StartPoint="0,128" EndPoint="560,128" Stroke="{DynamicResource VibraRaised}" StrokeThickness="1" />
+              <Polyline Points="{Binding Curve}" Stroke="{DynamicResource VibraAccentText}" StrokeThickness="2.5" StrokeLineCap="Round" StrokeJoin="Round" />
             </Canvas>
           </Grid>
         </Border>
-        <TextBlock Text="20 Hz  ·  200 Hz  ·  2 kHz  ·  20 kHz (escala logarítmica)" FontSize="10" Foreground="#6B7280" Margin="46,-6,0,0" />
+        <TextBlock Text="20 Hz  ·  200 Hz  ·  2 kHz  ·  20 kHz (escala logarítmica)" FontSize="10" Foreground="{DynamicResource VibraText3}" Margin="46,-6,0,0" />
 
         <!-- 10 bandas (preset gráfico) -->
         <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding IsGraphic}">
           <StackPanel Grid.Column="0" Width="54" Margin="0,0,8,0">
             <Slider Orientation="Vertical" Minimum="-20" Maximum="10" Height="150" Value="{Binding Preamp}" HorizontalAlignment="Center" />
-            <TextBlock Text="Preamp" FontSize="11" HorizontalAlignment="Center" Foreground="#9AA3B2" />
-            <TextBlock Text="{Binding Preamp, StringFormat={}{0:0.0} dB}" FontSize="10" HorizontalAlignment="Center" Foreground="#6B7280" />
+            <TextBlock Text="Preamp" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
+            <TextBlock Text="{Binding Preamp, StringFormat={}{0:0.0} dB}" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText3}" />
           </StackPanel>
           <ItemsControl Grid.Column="1" ItemsSource="{Binding Graphic}">
             <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Rows="1" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
@@ -50,8 +50,8 @@
               <DataTemplate x:DataType="local:BandVm">
                 <StackPanel>
                   <Slider Orientation="Vertical" Minimum="-12" Maximum="12" Height="150" Value="{Binding Gain}" HorizontalAlignment="Center" />
-                  <TextBlock Text="{Binding Label}" FontSize="11" HorizontalAlignment="Center" Foreground="#9AA3B2" />
-                  <TextBlock Text="{Binding Gain, StringFormat={}{0:+0.0;-0.0;0} dB}" FontSize="10" HorizontalAlignment="Center" Foreground="#6B7280" />
+                  <TextBlock Text="{Binding Label}" FontSize="11" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
+                  <TextBlock Text="{Binding Gain, StringFormat={}{0:+0.0;-0.0;0} dB}" FontSize="10" HorizontalAlignment="Center" Foreground="{DynamicResource VibraText3}" />
                 </StackPanel>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -61,11 +61,11 @@
         <!-- preset paramétrico (AutoEq): solo lectura -->
         <StackPanel IsVisible="{Binding !IsGraphic}" Spacing="6">
           <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-            <TextBlock Text="Preamp" VerticalAlignment="Center" Foreground="#9AA3B2" />
+            <TextBlock Text="Preamp" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
             <Slider Grid.Column="1" Minimum="-20" Maximum="10" Value="{Binding Preamp}" />
-            <TextBlock Grid.Column="2" Text="{Binding Preamp, StringFormat={}{0:0.0} dB}" VerticalAlignment="Center" Foreground="#9AA3B2" />
+            <TextBlock Grid.Column="2" Text="{Binding Preamp, StringFormat={}{0:0.0} dB}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
           </Grid>
-          <Border Background="#14171D" CornerRadius="6" Padding="10">
+          <Border Background="{DynamicResource VibraPanel}" CornerRadius="6" Padding="10">
             <TextBlock Text="{Binding ParametricText}" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12" Foreground="#C5CBD6" />
           </Border>
         </StackPanel>
@@ -74,7 +74,7 @@
           <TextBox Text="{Binding PresetName}" PlaceholderText="Nombre para guardar el ajuste actual como preset" />
           <Button Grid.Column="1" Content="Guardar preset" Command="{Binding SavePresetCommand}" />
         </Grid>
-        <TextBlock Text="{Binding Message}" Foreground="#9AA3B2" FontSize="12" IsVisible="{Binding Message.Length}" />
+        <TextBlock Text="{Binding Message}" Foreground="{DynamicResource VibraText2}" FontSize="12" IsVisible="{Binding Message.Length}" />
       </StackPanel>
 
       <!-- Tono -->
@@ -85,11 +85,11 @@
         </Grid>
         <Grid ColumnDefinitions="70,*,70" ColumnSpacing="10">
           <TextBlock Text="Graves" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="-12" Maximum="12" Value="{Binding Bass}" />
-          <TextBlock Grid.Column="2" Text="{Binding Bass, StringFormat={}{0:+0.0;-0.0;0} dB}" VerticalAlignment="Center" Foreground="#9AA3B2" />
+          <TextBlock Grid.Column="2" Text="{Binding Bass, StringFormat={}{0:+0.0;-0.0;0} dB}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
         </Grid>
         <Grid ColumnDefinitions="70,*,70" ColumnSpacing="10">
           <TextBlock Text="Agudos" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="-12" Maximum="12" Value="{Binding Treble}" />
-          <TextBlock Grid.Column="2" Text="{Binding Treble, StringFormat={}{0:+0.0;-0.0;0} dB}" VerticalAlignment="Center" Foreground="#9AA3B2" />
+          <TextBlock Grid.Column="2" Text="{Binding Treble, StringFormat={}{0:+0.0;-0.0;0} dB}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
         </Grid>
       </StackPanel>
 
@@ -101,9 +101,9 @@
         </Grid>
         <Grid ColumnDefinitions="70,*,70" ColumnSpacing="10">
           <TextBlock Text="Techo" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="-6" Maximum="0" Value="{Binding Ceiling}" />
-          <TextBlock Grid.Column="2" Text="{Binding Ceiling, StringFormat={}{0:0.0} dB}" VerticalAlignment="Center" Foreground="#9AA3B2" />
+          <TextBlock Grid.Column="2" Text="{Binding Ceiling, StringFormat={}{0:0.0} dB}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
         </Grid>
-        <TextBlock Text="Evita que el EQ o ReplayGain saturen la salida (lookahead de 1,3 ms)." FontSize="11" Foreground="#6B7280" />
+        <TextBlock Text="Evita que el EQ o ReplayGain saturen la salida (lookahead de 1,3 ms)." FontSize="11" Foreground="{DynamicResource VibraText3}" />
       </StackPanel>
 
       <!-- ReplayGain -->
@@ -112,11 +112,11 @@
         <ComboBox ItemsSource="{Binding RgModes}" SelectedIndex="{Binding RgMode}" MinWidth="220" />
         <Grid ColumnDefinitions="150,*,70" ColumnSpacing="10">
           <TextBlock Text="Preamp (con etiqueta)" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="-12" Maximum="12" Value="{Binding RgPreamp}" />
-          <TextBlock Grid.Column="2" Text="{Binding RgPreamp, StringFormat={}{0:+0.0;-0.0;0} dB}" VerticalAlignment="Center" Foreground="#9AA3B2" />
+          <TextBlock Grid.Column="2" Text="{Binding RgPreamp, StringFormat={}{0:+0.0;-0.0;0} dB}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
         </Grid>
         <Grid ColumnDefinitions="150,*,70" ColumnSpacing="10">
           <TextBlock Text="Ganancia sin etiqueta" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="-15" Maximum="0" Value="{Binding RgFallback}" />
-          <TextBlock Grid.Column="2" Text="{Binding RgFallback, StringFormat={}{0:0.0} dB}" VerticalAlignment="Center" Foreground="#9AA3B2" />
+          <TextBlock Grid.Column="2" Text="{Binding RgFallback, StringFormat={}{0:0.0} dB}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
         </Grid>
         <CheckBox Content="Evitar recortes (limitar la ganancia según el pico de la pista)" IsChecked="{Binding PreventClip}" />
       </StackPanel>
@@ -126,9 +126,9 @@
         <TextBlock Text="Crossfade" FontSize="18" FontWeight="SemiBold" />
         <Grid ColumnDefinitions="70,*,70" ColumnSpacing="10">
           <TextBlock Text="Duración" VerticalAlignment="Center" /><Slider Grid.Column="1" Minimum="0" Maximum="12" TickFrequency="1" IsSnapToTickEnabled="True" Value="{Binding CrossfadeSec}" />
-          <TextBlock Grid.Column="2" Text="{Binding CrossfadeSec, StringFormat={}{0:0} s}" VerticalAlignment="Center" Foreground="#9AA3B2" />
+          <TextBlock Grid.Column="2" Text="{Binding CrossfadeSec, StringFormat={}{0:0} s}" VerticalAlignment="Center" Foreground="{DynamicResource VibraText2}" />
         </Grid>
-        <TextBlock Text="0 s = reproducción sin cortes (gapless). Con más, las pistas se mezclan al final/inicio." FontSize="11" Foreground="#6B7280" />
+        <TextBlock Text="0 s = reproducción sin cortes (gapless). Con más, las pistas se mezclan al final/inicio." FontSize="11" Foreground="{DynamicResource VibraText3}" />
       </StackPanel>
 
       <!-- Salida -->
@@ -138,9 +138,9 @@
         <CheckBox Content="WASAPI exclusivo (bit-perfect; el dispositivo deja de estar disponible para otras apps)" IsChecked="{Binding Exclusive}" />
         <CheckBox Content="Seguir la tasa de muestreo del archivo (solo en exclusivo)" IsChecked="{Binding FollowRate}" IsEnabled="{Binding Exclusive}" />
         <CheckBox Content="Dither al convertir a 16/24 bit cuando la señal se procesa" IsChecked="{Binding Dither}" />
-        <TextBlock Text="{Binding OutputInfo}" Foreground="#9AA3B2" />
+        <TextBlock Text="{Binding OutputInfo}" Foreground="{DynamicResource VibraText2}" />
         <TextBlock Text="{Binding OutputMessage}" Foreground="#E0A030" TextWrapping="Wrap" IsVisible="{Binding OutputMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-        <TextBlock Text="Sin EQ, tono ni volumen (y sin ReplayGain) la salida es idéntica a la del archivo en 16/24/32 bit." FontSize="11" Foreground="#6B7280" TextWrapping="Wrap" />
+        <TextBlock Text="Sin EQ, tono ni volumen (y sin ReplayGain) la salida es idéntica a la del archivo en 16/24/32 bit." FontSize="11" Foreground="{DynamicResource VibraText3}" TextWrapping="Wrap" />
       </StackPanel>
     </StackPanel>
   </ScrollViewer>

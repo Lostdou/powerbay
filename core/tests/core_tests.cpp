@@ -462,12 +462,34 @@ static int test_spectrum() {
     return 0;
 }
 
+// M6c: forma de onda = pico por tramo.
+static int test_waveform() {
+    const std::string wav = (std::filesystem::temp_directory_path() / "vibra_wave_test.wav").string();
+    std::vector<float> pcm(48000 * 2 * 2);
+    for (size_t i = 0; i < pcm.size() / 2; ++i) {
+        const float a = i < pcm.size() / 4 ? 0.2f : 0.8f;
+        pcm[i * 2] = pcm[i * 2 + 1] = a * static_cast<float>(std::sin(i * 0.05));
+    }
+    CHECK(write_wav48(wav, pcm));
+    float pk[10];
+    CHECK(vibra_waveform(wav.c_str(), 0, -1, 10, pk) == 10);
+    for (int b = 0; b < 10; ++b) {
+        const float want = b < 5 ? 0.2f : 0.8f;
+        CHECK(std::fabs(pk[b] - want) < 0.02f);
+    }
+    CHECK(vibra_waveform("no_existe.wav", 0, -1, 10, pk) == VIBRA_E_OPEN);
+    CHECK(vibra_waveform(wav.c_str(), 0, -1, 0, pk) == VIBRA_E_ARG);
+    std::remove(wav.c_str());
+    std::puts("waveform: ok");
+    return 0;
+}
+
 int main() {
     CHECK(vibra_abi_version() == VIBRA_ABI_VERSION);
     CHECK(vibra_version() > 0);
     CHECK(vibra_pointer_bits() == 32 || vibra_pointer_bits() == 64);
     if (test_ring()) return 1;
-    if (test_output() || test_spectrum()) return 1;
+    if (test_output() || test_spectrum() || test_waveform()) return 1;
     if (test_resampler() || test_replaygain() || test_crossfade()) return 1;
     if (test_eq_response() || test_eq_time_domain() || test_limiter() || test_dsp_param_race()) return 1;
     if (const char* f = std::getenv("VIBRA_TEST_FILE")) {

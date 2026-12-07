@@ -9,7 +9,7 @@ using Vibra.Playback;
 
 namespace Vibra.App;
 
-public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders, Sound, Visualizer }
+public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders, Playlists, Lyrics, Sound, Visualizer, Appearance }
 
 public sealed record NavItem(Section Section, string Name);
 
@@ -33,6 +33,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly LibraryRepo _repo;
     private readonly Scanner _scanner;
     private readonly SettingsStore _settings;
+    private readonly PlaylistStore _playlists;
+    private long? _openPlaylist;                  // lista cuyas pistas se están viendo
     private readonly Player? _player;
     private readonly PlaybackController? _pc;
     private readonly DispatcherTimer _timer;
@@ -42,7 +44,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<NavItem> Nav { get; } =
     [
         new(Section.Songs, "Canciones"), new(Section.Albums, "Álbumes"), new(Section.Artists, "Artistas"),
-        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"), new(Section.Sound, "Sonido"), new(Section.Visualizer, "Visualizador"),
+        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"), new(Section.Playlists, "Listas"), new(Section.Lyrics, "Letras y marcadores"), new(Section.Sound, "Sonido"), new(Section.Visualizer, "Visualizador"), new(Section.Appearance, "Apariencia"),
     ];
     public ObservableCollection<TrackItem> Tracks { get; } = [];
     public ObservableCollection<GroupRow> Groups { get; } = [];
@@ -58,11 +60,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _showQueue;
     [ObservableProperty] private bool _isEmpty;
     [ObservableProperty] private bool _showSound;
+    [ObservableProperty] private bool _showAppearance;
     [ObservableProperty] private bool _showVisualizer;
-    public bool ShowLibrary => !ShowSound && !ShowVisualizer;
+    [ObservableProperty] private bool _showLyrics;
+    [ObservableProperty] private bool _showPlaylistTools;
+    [ObservableProperty] private string _newPlaylistName = "";
+    public bool ShowLibrary => !ShowSound && !ShowVisualizer && !ShowLyrics && !ShowAppearance;
+    partial void OnShowAppearanceChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowSoundChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
+    partial void OnShowLyricsChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowVisualizerChanged(bool value) { OnPropertyChanged(nameof(ShowLibrary)); Visual.Run(value); }
+    public LyricsViewModel Lyrics { get; }
     public SoundViewModel Sound { get; }
+    public AppearanceViewModel Appearance { get; }
     public VisualizerViewModel Visual { get; }
 
     [ObservableProperty] private string _nowTitle = "Nada en reproducción";
@@ -81,6 +91,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public string PlayGlyph => IsPlaying ? "" : "";
     public string RepeatGlyph => Repeat == RepeatMode.One ? "" : "";
     public bool RepeatOn => Repeat != RepeatMode.Off;
+    [ObservableProperty] private IReadOnlyList<double>? _waveform;
+    public double Progress => Math.Clamp(PositionMs / Math.Max(1, DurationMs), 0, 1);
+    partial void OnPositionMsChanged(double value) => OnPropertyChanged(nameof(Progress));
+    partial void OnDurationMsChanged(double value) => OnPropertyChanged(nameof(Progress));
     public bool Seeking { get; set; }
     public string DataDir { get; } = "";
     public Player? Engine => _player;
@@ -95,6 +109,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _repo = new LibraryRepo(db);
         _scanner = new Scanner(db);
         _settings = new SettingsStore(db);
+        _playlists = new PlaylistStore(db, _repo);
+        Lyrics = new LyricsViewModel(_playlists);
         Volume = double.TryParse(Environment.GetEnvironmentVariable("VIBRA_VOLUME"), System.Globalization.CultureInfo.InvariantCulture, out var v0)
             ? v0 : _settings.GetDouble("volume", 0.8);
         Shuffle = _settings.GetBool("shuffle", false);
@@ -112,6 +128,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         catch (Exception ex) { Status = "Sin salida de audio: " + ex.Message; }
 
         Visual = new VisualizerViewModel(_player);
+        Appearance = new AppearanceViewModel(_settings);
         Sound = new SoundViewModel(_player, _player, _settings, new EqPresetStore(db));
         RestoreQueue();
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Normal, (_, _) => OnTick());
@@ -160,18 +177,23 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private void LoadSection(Section s)
     {
+        ShowAppearance = s == Section.Appearance;
         ShowSound = s == Section.Sound;
         ShowVisualizer = s == Section.Visualizer;
-        if (ShowSound) { Header = "Sonido"; CanGoBack = false; return; }
-        if (ShowVisualizer) { Header = "Visualizador"; CanGoBack = false; return; }
+        ShowLyrics = s == Section.Lyrics;
+        _openPlaylist = null;
+        ShowPlaylistTools = s == Section.Playlists;
         Header = Nav.First(n => n.Section == s).Name;
         CanGoBack = false;
+        if (ShowSound || ShowVisualizer || ShowLyrics || ShowAppearance) return;
         if (s == Section.Songs) { _groupSection = null; ShowTracks(_repo.Tracks(new TrackFilter(Sort: TrackSort.Title))); return; }
         _groupSection = s;
         IReadOnlyList<GroupRow> g = s switch
         {
             Section.Albums => _repo.Albums(), Section.Artists => _repo.Artists(), Section.Genres => _repo.Genres(),
-            Section.Years => _repo.Years(), Section.Composers => _repo.Composers(), _ => _repo.FoldersFlat(),
+            Section.Years => _repo.Years(), Section.Composers => _repo.Composers(),
+            Section.Playlists => _playlists.List().Select(p => new GroupRow(p.Id, p.Name, p.Count)).ToList(),
+            _ => _repo.FoldersFlat(),
         };
         Groups.Clear(); foreach (var r in g) Groups.Add(r);
         ShowGroups = true; IsEmpty = Groups.Count == 0;
@@ -179,6 +201,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void OpenGroup(GroupRow g)
     {
+        if (_groupSection == Section.Playlists)
+        {
+            _openPlaylist = g.Id; Header = g.Name; ShowPlaylistTools = false;
+            ShowTracks(_playlists.Tracks(g.Id));
+            CanGoBack = true;
+            return;
+        }
         var f = _groupSection switch
         {
             Section.Albums => new TrackFilter(AlbumId: g.Id), Section.Artists => new TrackFilter(ArtistId: g.Id),
@@ -208,6 +237,41 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Tracks.Clear();
         var i = 1; foreach (var r in rows) Tracks.Add(new TrackItem(r, i++));
         ShowGroups = false; IsEmpty = Tracks.Count == 0;
+    }
+
+    // ---- listas y cola ----
+    public IReadOnlyList<PlaylistRow> PlaylistList() => _playlists.List();
+    public bool InPlaylist => _openPlaylist is not null;
+
+    [RelayCommand]
+    private void CreatePlaylist()
+    {
+        if (string.IsNullOrWhiteSpace(NewPlaylistName)) return;
+        _playlists.Create(NewPlaylistName); NewPlaylistName = "";
+        LoadSection(Section.Playlists);
+    }
+
+    public long CreatePlaylistNamed(string name) => _playlists.Create(name);
+    public void AddToPlaylist(long playlistId, IEnumerable<TrackItem> items) { _playlists.Add(playlistId, items.Select(i => i.Row.Id)); Status = "Agregado a la lista"; }
+    public void RemoveFromPlaylist(TrackItem t)
+    {
+        if (_openPlaylist is not { } id) return;
+        _playlists.RemoveAt(id, Tracks.IndexOf(t));
+        ShowTracks(_playlists.Tracks(id));
+    }
+    public void DeletePlaylist(GroupRow g) { if (_groupSection == Section.Playlists && !InPlaylist) { _playlists.Delete(g.Id); LoadSection(Section.Playlists); } }
+    public void EnqueueTracks(IEnumerable<TrackItem> items) { foreach (var i in items) _pc?.Enqueue(i.Row); RefreshQueue(); }
+    public void PlayNextTracks(IEnumerable<TrackItem> items) { foreach (var i in items.Reverse()) _pc?.PlayNext(i.Row); RefreshQueue(); }
+    public void RemoveFromQueue(int i) { _pc?.RemoveAt(i); RefreshQueue(); }
+    public void MoveInQueue(int i, int delta) { _pc?.Move(i, i + delta); RefreshQueue(); }
+    [RelayCommand] private void ClearQueue() { _pc?.ClearQueue(); RefreshQueue(); }
+    [RelayCommand] private void AddBookmark() { if (_pc?.Now is { } n) Lyrics.AddBookmark(n.Position); }
+    public void SeekToBookmark(BookmarkItem b) => SeekTo(b.Row.PositionMs);
+
+    /// <summary>Vuelve a leer la sección actual; si cambiaron etiquetas, reescanea las carpetas raíz (el escaneo es incremental).</summary>
+    public async void Refresh()
+    {
+        foreach (var root in _repo.Roots()) await ScanAsync(root);
     }
 
     // ---- escaneo ----
@@ -287,6 +351,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DurationMs = Math.Max(1, n.Duration.TotalMilliseconds);
         DurationText = TrackItem.Fmt(n.Duration);
         if (!Seeking) { PositionMs = n.Position.TotalMilliseconds; PositionText = TrackItem.Fmt(n.Position); }
+        if (ShowLyrics) Lyrics.Tick(n.Position);
     }
 
     private async void OnTrackChanged(TrackRow? t)
@@ -294,6 +359,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         NowTitle = t?.Title ?? "Nada en reproducción";
         NowArtist = t is null ? "" : string.Join(" — ", new[] { t.Artist, t.Album }.Where(s => !string.IsNullOrEmpty(s)));
         IsPlaying = _pc?.IsPlaying ?? false;
+        Lyrics.SetTrack(t);
+        var wgen = _coverGen + 1;   // misma generación que usará la carátula
+        Waveform = null;
+        if (t is not null) _ = LoadWaveformAsync(t, wgen);
         SaveState();   // por si la app se cierra de golpe
         if (ShowQueue) RefreshQueue();
         var gen = ++_coverGen;
@@ -302,6 +371,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (gen != _coverGen) return;
         CoverBytes = bytes;
         Cover = bytes is null ? null : new Bitmap(new MemoryStream(bytes));
+    }
+
+    private async Task LoadWaveformAsync(TrackRow t, int gen)
+    {
+        try
+        {
+            var start = t.CueStartMs > 0 ? TimeSpan.FromMilliseconds(t.CueStartMs) : (TimeSpan?)null;
+            var end = t.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : (TimeSpan?)null;
+            var peaks = await Task.Run(() => Player.Waveform(t.Path, 400, start, end));
+            if (gen != _coverGen) return;
+            Waveform = peaks.Select(p => (double)p).ToArray();
+        }
+        catch { /* sin forma de onda: la barra queda lisa */ }
     }
 
     public void Dispose()

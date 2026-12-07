@@ -83,6 +83,24 @@ public sealed class PlayQueue(Random? rng = null)
         return wasCurrent;
     }
 
+    /// <summary>Mueve un elemento del orden de reproducción; la pista actual sigue siendo la misma.</summary>
+    public bool Move(int from, int to)
+    {
+        if (from < 0 || to < 0 || from >= _order.Count || to >= _order.Count || from == to) return false;
+        var cur = _pos >= 0 ? _order[_pos] : -1;
+        var v = _order[from]; _order.RemoveAt(from); _order.Insert(to, v);
+        if (cur >= 0) _pos = _order.IndexOf(cur);
+        return true;
+    }
+
+    /// <summary>Deja solo la pista actual.</summary>
+    public void KeepCurrentOnly()
+    {
+        if (_pos < 0) return;
+        var cur = _items[_order[_pos]];
+        _items.Clear(); _items.Add(cur); _order = [0]; _pos = 0;
+    }
+
     public bool MoveTo(int orderPos)
     {
         if (orderPos < 0 || orderPos >= _order.Count) return false;

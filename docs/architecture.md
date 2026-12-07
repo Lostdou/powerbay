@@ -138,8 +138,8 @@ tests/               xUnit (.NET) + core_tests (C++)
 | **M3 Resto de must** | Búsqueda, Years/Composers/Genres, ajustes básicos | S02, S05 | settings, tracks_fts |
 | **M4 DSP (F4)** | EQ 10 bandas + preamp, tone, limiter, RG, crossfade, presets/AutoEq | S03 | eq_presets |
 | **M5 Hi-res (F5)** ✔ | WASAPI exclusive, soxr, dither | S05 audio | — |
-| **M6 Visualizador (F6)** | projectM, espectro | S01 | — |
-| **M7 Pulido (F7)** | Playlists, bookmarks, letras, temas, tray | S04 | playlists, bookmarks |
+| **M6 Visualizador (F6)** ✔ | projectM, espectro | S01 | — |
+| **M7 Pulido (F7)** ✔ | Playlists, bookmarks, letras, temas, tray | S04 | playlists, bookmarks |
 
 Criterios de aceptación (gapless sin hueco, scan 10 000 < 60 s, seek ±10 ms, EQ ±0,1 dB, null-test bit-perfect).
 
@@ -157,3 +157,16 @@ Criterios de aceptación (gapless sin hueco, scan 10 000 < 60 s, seek ±10 ms, E
 - Conversión f32→s16/s24/s32 en el callback; dither TPDF solo si la señal fue procesada (EQ/tono/volumen/RG/remuestreo). Sin procesar, la salida es idéntica al archivo.
 - `vibra_set_output` reabre la pista actual en la misma posición (mismo serial).
 - Verificado: pruebas del core (x64+x86), puente .NET, exclusivo ~1 s en silencio. Sin verificar de oído ni con DAC hi-res (el dispositivo de prueba solo aceptó 16 bit/48 kHz en exclusivo).
+
+## M6 — visualizador (hecho)
+
+- Tap PCM pre-volumen (anillo 8192) + espectro FFT 4096 Hann (seno a plena escala = 0 dBFS), ABI 6.
+- projectM 4.1.8 en ventana hija nativa (WGL, hilo de render propio, `glewInit` obligatorio); presets propios en `data/presets`; tamaño leído del área cliente en cada cuadro.
+- Alojado con `NativeControlHost`; alternable con el espectro dibujado a mano.
+
+## M7 — pulido (hecho)
+
+- Cola editable (siguiente, al final, mover, quitar, vaciar), listas de reproducción (SQLite), marcadores y letras LRC sincronizadas, editor de etiquetas (TagLibSharp), forma de onda en la barra de búsqueda (`vibra_waveform`, ABI 8).
+- Temas Oscuro/AMOLED/Claro + acentos: `ThemeService` reemplaza los pinceles `Vibra*` de los recursos de la app; XAML los usa con `DynamicResource`, los controles dibujados a mano se repintan con `ThemeService.Changed`. Ajustes persistidos (`theme`, `accent`, `tray`, `closeToTray`).
+- Bandeja: `TrayService` (mostrar, reproducir/pausa, anterior, siguiente, salir); opción de cerrar la ventana a la bandeja. Icono propio generado (`Assets/icon.png`).
+- Sin verificar: menú de la bandeja con clics reales, editor de etiquetas en la UI, acciones del menú contextual de la cola, escucha por DAC hi-res.

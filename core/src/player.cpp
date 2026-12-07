@@ -596,6 +596,35 @@ int vibra_output_state(const vibra_player* p, int* rate, int* bits, int* exclusi
     *rate = p->rate.load(); *bits = p->out_bits.load(); *exclusive = p->exclusive_on.load() ? 1 : 0;
     return VIBRA_OK;
 }
+int vibra_waveform(const char* path, int64_t start_ms, int64_t end_ms, int buckets, float* out) {
+    if (!path || !out || buckets < 1 || buckets > 100000) return VIBRA_E_ARG;
+    try {
+        std::string err;
+        auto d = vibra::Decoder::open(path, err, start_ms, end_ms);
+        if (!d) return VIBRA_E_OPEN;
+        if (d->native_rate() != vibra::kRate) {   // evita remuestrear: solo importa la envolvente
+            const int nr = d->native_rate();
+            d = vibra::Decoder::open(path, err, start_ms, end_ms, nr);
+            if (!d) return VIBRA_E_OPEN;
+        }
+        const int rate = d->out_rate();
+        const int64_t total = std::max<int64_t>(1, d->duration_ms() * rate / 1000);
+        const int64_t per = std::max<int64_t>(1, (total + buckets - 1) / buckets);
+        std::fill(out, out + buckets, 0.f);
+        std::vector<float> buf(4096 * vibra::kChannels);
+        int64_t at = 0;
+        for (;;) {
+            const int n = d->read(buf.data(), 4096);
+            if (n <= 0) break;
+            for (int i = 0; i < n; ++i, ++at) {
+                const int64_t b = std::min<int64_t>(at / per, buckets - 1);
+                const float m = std::max(std::fabs(buf[static_cast<size_t>(i) * 2]), std::fabs(buf[static_cast<size_t>(i) * 2 + 1]));
+                if (m > out[b]) out[b] = m;
+            }
+        }
+        return buckets;
+    } catch (...) { return VIBRA_E_OPEN; }
+}
 int vibra_pcm_tap(vibra_player* p, float* stereo, int frames) { return p && stereo ? p->pcm_tap(stereo, frames) : VIBRA_E_ARG; }
 int vibra_spectrum(vibra_player* p, float* db, int bands) { return p && db ? p->spectrum(db, bands) : VIBRA_E_ARG; }
 int vibra_set_crossfade(vibra_player* p, int ms) {
