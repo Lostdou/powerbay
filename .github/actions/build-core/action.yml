@@ -1,0 +1,71 @@
+name: Compilar core nativo (x64)
+description: vcpkg con caché binaria, CMake/Ninja del core y, opcionalmente, ctest
+
+inputs:
+  run-tests:
+    description: Correr ctest después de compilar
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: vcpkg (commit fijo)
+      shell: pwsh
+      run: |
+        $sha = '085a2c3559229d0f0828d8eabc5d8acecefef2ba'
+        New-Item -ItemType Directory -Force _work/vcpkg | Out-Null
+        git -C _work/vcpkg init -q
+        git -C _work/vcpkg remote add origin https://github.com/microsoft/vcpkg.git
+        git -C _work/vcpkg fetch --depth 1 origin $sha
+        if ($LASTEXITCODE -ne 0) {
+          Write-Warning "No se pudo traer $sha; se usa la punta de vcpkg."
+          git -C _work/vcpkg fetch --depth 1 origin HEAD
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+        }
+        git -C _work/vcpkg checkout -q FETCH_HEAD
+        ./_work/vcpkg/bootstrap-vcpkg.bat -disableMetrics
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+
+    - name: Caché binaria de vcpkg (restaurar)
+      id: vcpkg-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: .vcpkg-cache
+        key: vcpkg-x64-${{ hashFiles('.github/actions/build-core/action.yml') }}
+
+    - name: Dependencias (vcpkg install)
+      shell: pwsh
+      env:
+        VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/.vcpkg-cache
+      run: |
+        New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+        ./_work/vcpkg/vcpkg.exe install "ffmpeg[openssl,network,version3]:x64-windows" soxr:x64-windows projectm:x64-windows glew:x64-windows pkgconf:x64-windows --clean-after-build
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+
+    - name: Caché binaria de vcpkg (guardar)
+      if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: .vcpkg-cache
+        key: vcpkg-x64-${{ hashFiles('.github/actions/build-core/action.yml') }}
+
+    - name: Entorno MSVC x64
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: x64
+
+    - name: Configurar y compilar el core
+      shell: pwsh
+      working-directory: core
+      run: |
+        cmake --preset x64
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+        cmake --build --preset x64
+        if ($LASTEXITCODE -ne 0) { exit 1 }
+
+    - name: ctest
+      if: inputs.run-tests == 'true'
+      shell: pwsh
+      run: |
+        ctest --test-dir build/x64 --output-on-failure
+        if ($LASTEXITCODE -ne 0) { exit 1 }

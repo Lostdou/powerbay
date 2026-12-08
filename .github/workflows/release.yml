@@ -1,0 +1,129 @@
+name: Release
+
+# Se dispara al subir un tag vX.Y.Z. Compila, prueba, genera el instalador (Inno Setup),
+# lo firma si hay certificado en los secretos y lo publica en GitHub Releases.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Instalador x64
+    runs-on: windows-latest
+    timeout-minutes: 150
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Pruebas de .NET
+        run: dotnet test PowerBay.slnx -c Release --nologo
+
+      - name: Core (vcpkg, CMake, ctest)
+        uses: ./.github/actions/build-core
+
+      - name: Publicar la app (autocontenida, win-x64)
+        shell: pwsh
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          dotnet publish src/PowerBay.App -c Release -r win-x64 --self-contained -p:Platform=x64 -p:Version=$version -o publish --nologo
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Runtime de C++ junto a la app (el core nativo usa la CRT dinámica)
+          $crt = Get-ChildItem "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT" | Select-Object -First 1
+          Copy-Item "$($crt.FullName)\*.dll" publish
+          Get-ChildItem publish\powerbaycore.dll, publish\PowerBay.exe, publish\vcruntime140.dll | Format-Table Name, Length
+
+      - name: Preparar firma de código
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.CODESIGN_PFX_BASE64 }}
+        run: |
+          if (-not $env:PFX_B64) {
+            Write-Warning 'Sin certificado de firma (secret CODESIGN_PFX_BASE64): el instalador sale SIN firmar.'
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
+          $wrapper = Join-Path $env:RUNNER_TEMP 'sign.cmd'
+          @"
+          @echo off
+          for /l %%i in (1,1,3) do (
+            "$signtool" sign /f "$pfx" /p "%PFX_PWD%" /fd sha256 /tr http://timestamp.digicert.com /td sha256 %1 && exit /b 0
+            timeout /t 5 /nobreak >nul
+          )
+          exit /b 1
+          "@ | ForEach-Object { $_ -replace '(?m)^ {10}', '' } | Set-Content -Encoding ascii $wrapper
+          "SIGN_ENABLED=true" >> $env:GITHUB_ENV
+          "SIGN_WRAPPER=$wrapper" >> $env:GITHUB_ENV
+          "PFX_PATH=$pfx" >> $env:GITHUB_ENV
+
+      - name: Firmar binarios propios
+        if: env.SIGN_ENABLED == 'true'
+        shell: pwsh
+        env:
+          PFX_PWD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
+        run: |
+          foreach ($f in 'publish\PowerBay.exe', 'publish\powerbaycore.dll') {
+            & $env:SIGN_WRAPPER $f
+            if ($LASTEXITCODE -ne 0) { throw "No se pudo firmar $f" }
+          }
+
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        env:
+          PFX_PWD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $isccArgs = @("/DAppVersion=$version", "/DSourceDir=..\publish")
+          if ($env:SIGN_ENABLED -eq 'true') {
+            $isccArgs += '/DSIGN=1'
+            $isccArgs += ('/Ssigntool="{0}" $f' -f $env:SIGN_WRAPPER)
+          }
+          & $iscc @isccArgs installer\PowerBay.iss
+          if ($LASTEXITCODE -ne 0) { throw 'ISCC falló' }
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Publicar release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PFX_PWD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $installer = Get-ChildItem dist\PowerBay-*-setup.exe | Select-Object -First 1
+          "$((Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower())  $($installer.Name)" | Set-Content -Encoding ascii dist\SHA256SUMS.txt
+          $assets = @($installer.FullName, 'dist\SHA256SUMS.txt')
+
+          $sig = Get-AuthenticodeSignature $installer.FullName
+          Write-Host "Firma del instalador: $($sig.Status) / $($sig.SignerCertificate.Subject)"
+
+          $notes = @("Instalador de PowerBay $version para Windows 10/11 x64.", '', 'Descargá `' + $installer.Name + '`, ejecutalo y seguí el asistente (no requiere administrador).', '')
+          if ($env:SIGN_ENABLED -eq 'true') {
+            $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($env:PFX_PATH, $env:PFX_PWD)
+            if ($cert.Subject -eq $cert.Issuer) {
+              [IO.File]::WriteAllBytes('dist\PowerBay-codesign.cer', $cert.Export('Cert'))
+              $assets += 'dist\PowerBay-codesign.cer'
+              $notes += '**Firma:** el instalador está firmado con un certificado propio (autofirmado), no emitido por una autoridad pública. Windows SmartScreen puede mostrar un aviso de "editor desconocido". Para que Windows lo reconozca en tu equipo, importá `PowerBay-codesign.cer` en "Editores de confianza" y "Entidades de certificación raíz de confianza".'
+            } else {
+              $notes += "**Firma:** firmado por $($cert.Subject)."
+            }
+          } else {
+            $notes += '**Firma:** este instalador no está firmado; Windows SmartScreen mostrará un aviso.'
+          }
+          $notes += ''
+          $notes += "Verificá la descarga con ``SHA256SUMS.txt``."
+          $notes | Set-Content -Encoding utf8 notes.md
+
+          gh release create $env:TAG @assets --title "PowerBay $version" --notes-file notes.md --generate-notes --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create falló' }

@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dotnet:
+    name: Pruebas de .NET
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Pruebas
+        run: dotnet test PowerBay.slnx -c Release --nologo
+
+  core:
+    name: Core nativo y app (x64)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Core (vcpkg, CMake, ctest)
+        uses: ./.github/actions/build-core
+      - name: Compilar la app contra el core
+        run: dotnet build src/PowerBay.App -c Release -p:Platform=x64 --nologo
