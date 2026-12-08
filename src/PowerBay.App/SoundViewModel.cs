@@ -15,6 +15,7 @@ public sealed partial class BandVm(SoundViewModel owner, string label) : Observa
 {
     public string Label { get; } = label;
     [ObservableProperty] private double _gain;
+    [ObservableProperty] private bool _dim;   // EQ apagado
     partial void OnGainChanged(double value) => owner.OnGraphicEdited();
 }
 
@@ -23,10 +24,17 @@ public sealed record PresetItem(EqPreset Preset)
     public string Name => Preset.Source == "builtin" ? Preset.Name : $"{Preset.Name}  ·  {(Preset.Source == "autoeq" ? "AutoEq" : "mío")}";
 }
 
+/// <summary>Fila de la hoja de presets: encabezado de sección o preset (guardado o del catálogo AutoEq).</summary>
+public sealed record PresetRow(string Title, string Subtitle, bool IsHeader, bool IsCurrent, IReadOnlyList<double>? Thumb, EqPreset? Preset, AutoEqEntry? Entry)
+{
+    public bool IsItem => !IsHeader;
+    public bool HasSubtitle => Subtitle.Length > 0;
+    public string Icon => Preset?.Kind == "graphic" ? "\ue429" : "\ue8b8";   // equalizer / tune
+}
+
 /// <summary>Estado de la pantalla "Sonido": EQ, tono, limitador, ReplayGain y crossfade. Aplica al core y lo guarda en settings.</summary>
 public sealed partial class SoundViewModel : ObservableObject
 {
-    private const double CurveW = 560, CurveH = 170, CurveRange = 15;
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
     private readonly IDspEngine? _dsp;
@@ -49,7 +57,7 @@ public sealed partial class SoundViewModel : ObservableObject
     [ObservableProperty] private string _presetName = "";
     [ObservableProperty] private string _parametricText = "";
     [ObservableProperty] private bool _isGraphic = true;
-    [ObservableProperty] private IList<Point> _curve = [];
+    [ObservableProperty] private IReadOnlyList<double> _curveDb = [];
     [ObservableProperty] private string _message = "";
 
     [ObservableProperty] private bool _toneEnabled;
@@ -73,6 +81,7 @@ public sealed partial class SoundViewModel : ObservableObject
     public SoundViewModel(IDspEngine? dsp, IOutputEngine? output, SettingsStore settings, EqPresetStore store)
     {
         _dsp = dsp; _out = output; _s = settings; _store = store;
+        PurgeOldSeed();
         CatalogSize = _catalog.Count();
         foreach (var f in EqBuiltins.GraphicFreqs) Graphic.Add(new BandVm(this, f >= 1000 ? $"{f / 1000:0.#}k" : $"{f:0}"));
         _saveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (_, _) => { _saveTimer.Stop(); Persist(); });
@@ -81,31 +90,103 @@ public sealed partial class SoundViewModel : ObservableObject
     }
 
     // ---- presets ----
-    // ---- buscador AutoEq ----
-    public int CatalogSize { get; }
-    public ObservableCollection<AutoEqEntry> Results { get; } = [];
-    [ObservableProperty] private string _searchText = "";
-    [ObservableProperty] private AutoEqEntry? _selectedResult;
-    [ObservableProperty] private string _searchInfo = "";
-    public bool CatalogAvailable => _catalog.Available;
+    // Versiones anteriores sembraban 17 AutoEq de muestra en la base del usuario; ahora salen del catálogo.
+    private static readonly string[] OldSeed = ["AKG K371", "AKG K701", "AKG K702", "Audio-Technica ATH-M40x", "Audio-Technica ATH-M50x", "Beyerdynamic DT 880",
+        "Beyerdynamic DT 990 Pro", "Focal Clear", "HIFIMAN HE400se", "HIFIMAN Sundara (Dekoni sheepskin Earpads)", "Philips SHP9500", "Sennheiser HD 560S",
+        "Sennheiser HD 600", "Sennheiser HD 650", "Sennheiser HD 800", "Sony MDR-7506", "Sony WH-1000XM4"];
 
-    partial void OnSearchTextChanged(string value)
+    private void PurgeOldSeed()
     {
-        Results.Clear();
-        var q = value.Trim();
-        if (q.Length == 0) { SearchInfo = ""; return; }
-        var found = _catalog.Search(q);
-        foreach (var e in found) Results.Add(e);
-        SearchInfo = found.Count == 0 ? "Sin resultados." : found.Count == 60 ? "Mostrando los primeros 60; afiná la búsqueda." : $"{found.Count} resultado(s).";
+        if (!_s.GetBool("autoeq.seeded", false) || _s.GetBool("autoeq.purged", false)) return;
+        foreach (var p in _store.List().Where(p => p.Source == "autoeq" && OldSeed.Contains(p.Name))) _store.Delete(p.Id);
+        _s.SetBool("autoeq.purged", true);
     }
 
-    partial void OnSelectedResultChanged(AutoEqEntry? value)
+    // ---- hoja de presets: buscador + filtros + catálogo AutoEq ----
+    public int CatalogSize { get; }
+    public bool CatalogAvailable => _catalog.Available;
+    public ObservableCollection<PresetRow> Rows { get; } = [];
+    [ObservableProperty] private bool _sheetOpen;
+    [ObservableProperty] private string _searchText = "";
+    [ObservableProperty] private string _searchInfo = "";
+    [ObservableProperty] private bool _filterUser, _filterBuiltin, _filterAutoEq, _filterGraphic, _filterParametric;
+    [ObservableProperty] private PresetRow? _pickedRow;
+    private string? _catalogName;   // preset de catálogo aplicado y aún sin guardar
+
+    public string CurrentName => Selected?.Preset.Name ?? _catalogName ?? "Ajuste personalizado";
+
+    [RelayCommand] private void OpenSheet() { RebuildSheet(); SheetOpen = true; }
+    [RelayCommand] private void CloseSheet() => SheetOpen = false;
+    [RelayCommand] private void ResetFilters() { FilterUser = FilterBuiltin = FilterAutoEq = FilterGraphic = FilterParametric = false; SearchText = ""; }
+
+    partial void OnSearchTextChanged(string value) => RebuildSheet();
+    partial void OnFilterUserChanged(bool value) => RebuildSheet();
+    partial void OnFilterBuiltinChanged(bool value) => RebuildSheet();
+    partial void OnFilterAutoEqChanged(bool value) => RebuildSheet();
+    partial void OnFilterGraphicChanged(bool value) => RebuildSheet();
+    partial void OnFilterParametricChanged(bool value) => RebuildSheet();
+
+    private static readonly float[] ThumbFreqs = Enumerable.Range(0, 48).Select(i => (float)(20 * Math.Pow(1000, i / 47.0))).ToArray();
+
+    private static IReadOnlyList<double>? Thumb(EqPreset p)
     {
-        if (value is null) return;
+        try { return Player.EqResponse(0, ToBands(p.Bands), ThumbFreqs).Select(x => (double)x).ToArray(); }
+        catch { return null; }   // sin el core (diseñador/pruebas) no hay miniatura
+    }
+
+    private void RebuildSheet()
+    {
+        var words = SearchText.Split([' ', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
+        bool Match(string name) => words.All(w => name.Contains(w, StringComparison.OrdinalIgnoreCase));
+        var anySrc = FilterUser || FilterBuiltin || FilterAutoEq;
+        var anyKind = FilterGraphic || FilterParametric;
+        bool Src(string s) => !anySrc || (s == "builtin" ? FilterBuiltin : s == "autoeq" ? FilterAutoEq : FilterUser);
+        bool Kind(string k) => !anyKind || (k == "graphic" ? FilterGraphic : FilterParametric);
+        var cur = Selected?.Preset;
+        bool IsCur(EqPreset p) => cur is not null && cur.Name == p.Name && cur.Source == p.Source;
+
+        var mine = new List<PresetRow>(); var builtin = new List<PresetRow>();
+        foreach (var it in Presets)
+        {
+            var p = it.Preset;
+            if (!Match(p.Name) || !Src(p.Source) || !Kind(p.Kind)) continue;
+            var row = new PresetRow(p.Name, (p.Kind == "graphic" ? "Gráfico" : "Paramétrico") + (p.Source switch { "autoeq" => " · AutoEq importado", "user" => " · Mío", _ => "" }), false, IsCur(p), Thumb(p), p, null);
+            (p.Source == "builtin" ? builtin : mine).Add(row);
+        }
+        var cat = new List<PresetRow>();
+        var info = "";
+        if (_catalog.Available && Src("autoeq") && Kind("parametric"))
+        {
+            if (words.Length == 0) info = $"Escribí para buscar entre {CatalogSize:N0} auriculares de AutoEq.";
+            else
+            {
+                var found = _catalog.Search(SearchText);
+                foreach (var e in found) cat.Add(new PresetRow(e.Name, "Paramétrico · " + e.Source, false, _catalogName == e.Name && Selected is null, Thumb(e.ToPreset()), null, e));
+                info = found.Count == 0 ? "Sin resultados en AutoEq." : found.Count >= 60 ? "AutoEq: primeros 60; afiná la búsqueda." : "";
+            }
+        }
+        SearchInfo = info;
+        Rows.Clear();
+        void Section(string title, List<PresetRow> l) { if (l.Count == 0) return; Rows.Add(new PresetRow(title, "", true, false, null, null, null)); foreach (var r in l) Rows.Add(r); }
+        Section("Mis presets", mine); Section("Incluidos", builtin); Section("AutoEq", cat);
+    }
+
+    partial void OnPickedRowChanged(PresetRow? value)
+    {
+        if (value is null || value.IsHeader) { PickedRow = null; return; }
+        if (value.Entry is { } e) ApplyCatalog(e);
+        else if (value.Preset is { } p) Selected = Presets.FirstOrDefault(x => x.Preset.Name == p.Name && x.Preset.Source == p.Source) ?? Selected;
+        PickedRow = null;
+        RebuildSheet();
+    }
+
+    private void ApplyCatalog(AutoEqEntry value)
+    {
         var p = value.ToPreset();
         ApplyPreset(p);
         _loading = true; Selected = null; _loading = false;
-        OnPropertyChanged(nameof(CanDelete));
+        _catalogName = p.Name;
+        OnPropertyChanged(nameof(CanDelete)); OnPropertyChanged(nameof(CurrentName));
         PresetName = p.Name;   // listo para "Guardar preset"
         EqEnabled = true;
         Message = $"Aplicado «{p.Name}» ({value.Source}). Guardalo con un nombre si querés conservarlo.";
@@ -118,14 +199,15 @@ public sealed partial class SoundViewModel : ObservableObject
         foreach (var p in EqBuiltins.All) Presets.Add(new PresetItem(p));
         foreach (var p in _store.List()) Presets.Add(new PresetItem(p));
         _loading = true;
-        Selected = Presets.FirstOrDefault(x => x.Preset.Name == keep) ?? Presets[0];
+        Selected = keep is null && _catalogName is not null ? null : Presets.FirstOrDefault(x => x.Preset.Name == keep) ?? Presets[0];
         _loading = false;
-        OnPropertyChanged(nameof(CanDelete));
+        OnPropertyChanged(nameof(CanDelete)); OnPropertyChanged(nameof(CurrentName));
     }
 
     partial void OnSelectedChanged(PresetItem? value)
     {
-        OnPropertyChanged(nameof(CanDelete));
+        if (value is not null) _catalogName = null;
+        OnPropertyChanged(nameof(CanDelete)); OnPropertyChanged(nameof(CurrentName));
         if (_loading || value is null) return;
         ApplyPreset(value.Preset);
         PresetName = value.Preset.Source == "user" ? value.Preset.Name : "";
@@ -193,7 +275,7 @@ public sealed partial class SoundViewModel : ObservableObject
     }
 
     // ---- cambios de parámetros ----
-    partial void OnEqEnabledChanged(bool value) => Changed();
+    partial void OnEqEnabledChanged(bool value) { foreach (var g in Graphic) g.Dim = !value; Changed(); }
     partial void OnPreampChanged(double value) => Changed();
     partial void OnToneEnabledChanged(bool value) => ApplyTone();
     partial void OnBassChanged(double value) => ApplyTone();
@@ -254,7 +336,9 @@ public sealed partial class SoundViewModel : ObservableObject
 
     private void Dirty() { _saveTimer.Stop(); _saveTimer.Start(); }
 
-    private List<EqBand> ToBands() => _bands.Select(b => new EqBand(b.Type switch { "lowshelf" => BandType.LowShelf, "highshelf" => BandType.HighShelf, _ => BandType.Peak },
+    private List<EqBand> ToBands() => ToBands(_bands);
+
+    private static List<EqBand> ToBands(IEnumerable<EqBandSpec> bands) => bands.Select(b => new EqBand(b.Type switch { "lowshelf" => BandType.LowShelf, "highshelf" => BandType.HighShelf, _ => BandType.Peak },
         (float)b.Freq, (float)b.Q, (float)b.Gain)).ToList();
 
     private void RedrawCurve()
@@ -262,13 +346,8 @@ public sealed partial class SoundViewModel : ObservableObject
         const int N = 160;
         var f = new float[N];
         for (var i = 0; i < N; i++) f[i] = (float)(20 * Math.Pow(1000, i / (double)(N - 1)));   // 20 Hz .. 20 kHz, logarítmico
-        float[] db;
-        try { db = Player.EqResponse((float)Preamp, ToBands(), f); }
-        catch { return; }
-        var pts = new List<Point>(N);
-        for (var i = 0; i < N; i++)
-            pts.Add(new Point(i / (double)(N - 1) * CurveW, CurveH / 2 - Math.Clamp(db[i], -CurveRange, CurveRange) / CurveRange * (CurveH / 2)));
-        Curve = pts;
+        try { CurveDb = Player.EqResponse((float)Preamp, ToBands(), f).Select(x => (double)x).ToArray(); }
+        catch { /* sin core: sin curva */ }
     }
 
     // ---- persistencia ----
@@ -304,6 +383,7 @@ public sealed partial class SoundViewModel : ObservableObject
         }
         else ApplyPreset(EqBuiltins.All[0]);
         _loading = false;
+        foreach (var g in Graphic) g.Dim = !EqEnabled;
         ApplyEq(); ApplyTone(); ApplyLimiter(); ApplyRg();
         _dsp?.SetCrossfade((int)(CrossfadeSec * 1000));
         LoadOutput();

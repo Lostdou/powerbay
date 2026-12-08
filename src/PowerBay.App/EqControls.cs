@@ -7,20 +7,67 @@ using Avalonia.Media;
 
 namespace PowerBay.App;
 
-/// <summary>Fader vertical del ecualizador: carril fino, tramo verde con brillo desde el cero hasta el pulgar y pulgar en píldora.</summary>
+/// <summary>Color por valor: tono = 120° − 8°·dB, saturación y brillo al máximo (verde en 0, rojo en +15, azul en −15).</summary>
+public static class EqColor
+{
+    public static Color For(double db, double alpha = 1)
+    {
+        var h = Math.Clamp(120 - 8 * db, 0, 240);
+        return new HsvColor(alpha, h, 1, 1).ToRgb();
+    }
+}
+
+/// <summary>Curva de respuesta: cada tramo toma el color de su propio valor en dB. Compact = miniatura sin fondo.</summary>
+public sealed class EqCurve : Control
+{
+    public static readonly StyledProperty<IReadOnlyList<double>?> DbProperty = AvaloniaProperty.Register<EqCurve, IReadOnlyList<double>?>(nameof(Db));
+    public static readonly StyledProperty<bool> CompactProperty = AvaloniaProperty.Register<EqCurve, bool>(nameof(Compact));
+    public static readonly StyledProperty<bool> DimmedProperty = AvaloniaProperty.Register<EqCurve, bool>(nameof(Dimmed));
+    public const double Range = 15;
+
+    static EqCurve() => AffectsRender<EqCurve>(DbProperty, CompactProperty, DimmedProperty);
+
+    public IReadOnlyList<double>? Db { get => GetValue(DbProperty); set => SetValue(DbProperty, value); }
+    public bool Compact { get => GetValue(CompactProperty); set => SetValue(CompactProperty, value); }
+    public bool Dimmed { get => GetValue(DimmedProperty); set => SetValue(DimmedProperty, value); }
+
+    public override void Render(DrawingContext ctx)
+    {
+        var w = Bounds.Width; var h = Bounds.Height;
+        if (!Compact) ctx.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22)), null, new RoundedRect(new Rect(0, 0, w, h), 16));
+        var pad = Compact ? 3 : 12;
+        var mid = h / 2;
+        ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(Compact ? (byte)0x50 : (byte)0x90, 0x80, 0x80, 0x80)), 1), new Point(Compact ? 0 : 6, mid), new Point(Compact ? w : w - 6, mid));
+        if (Db is not { Count: > 1 } db) return;
+        double X(int i) => (Compact ? 0 : 6) + i / (double)(db.Count - 1) * (w - (Compact ? 0 : 12));
+        double Y(double v) => mid - Math.Clamp(v, -Range, Range) / Range * (mid - pad);
+        var th = Compact ? 2.0 : 3.0;
+        var a = Dimmed ? 0.4 : 1;
+        for (var i = 0; i < db.Count - 1; i++)
+            ctx.DrawLine(new Pen(new SolidColorBrush(EqColor.For((db[i] + db[i + 1]) / 2, a)), th, lineCap: PenLineCap.Round), new Point(X(i), Y(db[i])), new Point(X(i + 1), Y(db[i + 1])));
+    }
+}
+
+/// <summary>Fader vertical del ecualizador: carril fino, relleno con brillo desde el pulgar hasta el fondo (color según el valor) y pulgar en píldora.</summary>
 public sealed class EqFader : Control
 {
     public static readonly StyledProperty<double> ValueProperty = AvaloniaProperty.Register<EqFader, double>(nameof(Value), defaultBindingMode: BindingMode.TwoWay, coerce: (o, v) => ((EqFader)o).Clamp(v));
     public static readonly StyledProperty<double> MinimumProperty = AvaloniaProperty.Register<EqFader, double>(nameof(Minimum), -12);
     public static readonly StyledProperty<double> MaximumProperty = AvaloniaProperty.Register<EqFader, double>(nameof(Maximum), 12);
-    private static readonly Color Green = Color.FromRgb(0x19, 0xE6, 0x19);
+    public static readonly StyledProperty<bool> DimmedProperty = AvaloniaProperty.Register<EqFader, bool>(nameof(Dimmed));
+    public static readonly StyledProperty<bool> ColoredProperty = AvaloniaProperty.Register<EqFader, bool>(nameof(Colored), true);
     private bool _drag;
 
-    static EqFader() => AffectsRender<EqFader>(ValueProperty, MinimumProperty, MaximumProperty);
+    static EqFader() => AffectsRender<EqFader>(ValueProperty, MinimumProperty, MaximumProperty, DimmedProperty, ColoredProperty);
 
     public double Value { get => GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
     public double Minimum { get => GetValue(MinimumProperty); set => SetValue(MinimumProperty, value); }
     public double Maximum { get => GetValue(MaximumProperty); set => SetValue(MaximumProperty, value); }
+
+    /// <summary>EQ apagado: el relleno se apaga.</summary>
+    public bool Dimmed { get => GetValue(DimmedProperty); set => SetValue(DimmedProperty, value); }
+    /// <summary>false para el preamp (sin relleno de color).</summary>
+    public bool Colored { get => GetValue(ColoredProperty); set => SetValue(ColoredProperty, value); }
 
     public EqFader() { Cursor = new Cursor(StandardCursorType.Hand); Focusable = true; }
 
@@ -38,17 +85,20 @@ public sealed class EqFader : Control
         var track = new Pen(new SolidColorBrush(Color.FromRgb(0x5C, 0x5C, 0x5C)), 2.5, lineCap: PenLineCap.Round);
         ctx.DrawLine(track, new Point(cx, Pad), new Point(cx, Bounds.Height - Pad));
         var tick = new Pen(new SolidColorBrush(Color.FromRgb(0x6A, 0x6A, 0x6A)), 1.5);
-        foreach (var y in new[] { Pad, Bounds.Height - Pad })
+        foreach (var y in Colored ? new[] { Pad, YOf(0), Bounds.Height - Pad } : new[] { Pad, Bounds.Height - Pad })
         {
             ctx.DrawLine(tick, new Point(cx - 22, y), new Point(cx - 14, y));
             ctx.DrawLine(tick, new Point(cx + 14, y), new Point(cx + 22, y));
         }
-        var y0 = YOf(0); var yv = YOf(Value);
-        if (Math.Abs(y0 - yv) > 0.5)
+        var yv = YOf(Value);
+        var yEnd = Bounds.Height - Pad;
+        if (Colored && !Dimmed && yEnd - yv > 0.5)
         {
-            ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x1E, Green.R, Green.G, Green.B)), 15, lineCap: PenLineCap.Round), new Point(cx, y0), new Point(cx, yv));
-            ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x40, Green.R, Green.G, Green.B)), 8, lineCap: PenLineCap.Round), new Point(cx, y0), new Point(cx, yv));
-            ctx.DrawLine(new Pen(new SolidColorBrush(Green), 3.5, lineCap: PenLineCap.Round), new Point(cx, y0), new Point(cx, yv));
+            // relleno desde el pulgar hasta el fondo; en el mínimo no hay relleno
+            var col = EqColor.For(Value);
+            ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x1E, col.R, col.G, col.B)), 15, lineCap: PenLineCap.Round), new Point(cx, yv), new Point(cx, yEnd));
+            ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(0x40, col.R, col.G, col.B)), 8, lineCap: PenLineCap.Round), new Point(cx, yv), new Point(cx, yEnd));
+            ctx.DrawLine(new Pen(new SolidColorBrush(col), 3.5, lineCap: PenLineCap.Round), new Point(cx, yv), new Point(cx, yEnd));
         }
         var thumb = new Rect(cx - ThumbW / 2, yv - ThumbH / 2, ThumbW, ThumbH);
         ctx.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1A, 0x1A, 0x1A)), new Pen(new SolidColorBrush(Color.FromRgb(0x6A, 0x6A, 0x6A)), 1.5), new RoundedRect(thumb, 17));
