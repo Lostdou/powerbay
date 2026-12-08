@@ -1,10 +1,16 @@
 name: Release
 
-# Se dispara al subir un tag vX.Y.Z. Compila, prueba, genera el instalador (Inno Setup),
-# lo firma si hay certificado en los secretos y lo publica en GitHub Releases.
+# Se dispara al subir un tag vX.Y.Z (publica el release) o a mano desde Actions (solo deja el instalador como artefacto).
+# Compila, prueba, arma el instalador en línea (Inno Setup), lo firma si hay certificado en los secretos
+# y lo publica en GitHub Releases junto con el zip de librerías nativas que el instalador descarga.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Versión de prueba (no publica release)
+        default: "0.0.0-dev"
 
 permissions:
   contents: write
@@ -15,7 +21,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 150
     env:
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || format('v{0}', inputs.version) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -29,16 +35,29 @@ jobs:
       - name: Core (vcpkg, CMake, ctest)
         uses: ./.github/actions/build-core
 
-      - name: Publicar la app (autocontenida, win-x64)
+      - name: Publicar la app (necesita .NET Runtime 10 en el equipo)
         shell: pwsh
         run: |
           $version = $env:TAG.TrimStart('v')
-          dotnet publish src/PowerBay.App -c Release -r win-x64 --self-contained -p:Platform=x64 -p:Version=$version -o publish --nologo
+          dotnet publish src/PowerBay.App -c Release -r win-x64 --self-contained false -p:Platform=x64 -p:Version=$version -o publish --nologo
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          # Runtime de C++ junto a la app (el core nativo usa la CRT dinámica)
-          $crt = Get-ChildItem "$env:VCToolsRedistDir\x64\Microsoft.VC*.CRT" | Select-Object -First 1
-          Copy-Item "$($crt.FullName)\*.dll" publish
-          Get-ChildItem publish\powerbaycore.dll, publish\PowerBay.exe, publish\vcruntime140.dll | Format-Table Name, Length
+          Get-ChildItem publish\powerbaycore.dll, publish\PowerBay.exe | Format-Table Name, Length
+
+      - name: Librerías nativas de terceros (zip que baja el instalador)
+        shell: pwsh
+        run: |
+          # Todo lo que vcpkg dejó junto al core, salvo el propio core, sale del instalador y va a un zip aparte.
+          New-Item -ItemType Directory -Force native, dist | Out-Null
+          foreach ($dll in Get-ChildItem build\x64\*.dll | Where-Object Name -ne 'powerbaycore.dll') {
+            Move-Item "publish\$($dll.Name)" native\
+          }
+          Get-ChildItem native | Format-Table Name, Length
+          Compress-Archive -Path native\* -DestinationPath dist\PowerBay-native-x64.zip -Force
+          $sha = (Get-FileHash dist\PowerBay-native-x64.zip -Algorithm SHA256).Hash.ToLower()
+          "NATIVE_SHA256=$sha" >> $env:GITHUB_ENV
+          "NATIVE_URL=https://github.com/${{ github.repository }}/releases/download/$($env:TAG)/PowerBay-native-x64.zip" >> $env:GITHUB_ENV
+          # Mínimo del runtime de C++ (14.X) con el que se compiló el core
+          "VC_MINOR=$(([version]$env:VCToolsVersion).Minor)" >> $env:GITHUB_ENV
 
       - name: Preparar firma de código
         shell: pwsh
@@ -85,7 +104,7 @@ jobs:
           $version = $env:TAG.TrimStart('v')
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          $isccArgs = @("/DAppVersion=$version", "/DSourceDir=..\publish")
+          $isccArgs = @("/DAppVersion=$version", "/DSourceDir=..\publish", "/DNativeUrl=$env:NATIVE_URL", "/DNativeSha256=$env:NATIVE_SHA256", "/DVcMinor=$env:VC_MINOR")
           if ($env:SIGN_ENABLED -eq 'true') {
             $isccArgs += '/DSIGN=1'
             $isccArgs += ('/Ssigntool="{0}" $f' -f $env:SIGN_WRAPPER)
@@ -94,7 +113,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'ISCC falló' }
           Get-ChildItem dist | Format-Table Name, Length
 
+      - name: Guardar artefactos
+        uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: dist/*
+          if-no-files-found: error
+
       - name: Publicar release
+        if: github.ref_type == 'tag'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,13 +129,19 @@ jobs:
         run: |
           $version = $env:TAG.TrimStart('v')
           $installer = Get-ChildItem dist\PowerBay-*-setup.exe | Select-Object -First 1
-          "$((Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower())  $($installer.Name)" | Set-Content -Encoding ascii dist\SHA256SUMS.txt
-          $assets = @($installer.FullName, 'dist\SHA256SUMS.txt')
+          @(
+            "$((Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower())  $($installer.Name)"
+            "$($env:NATIVE_SHA256)  PowerBay-native-x64.zip"
+          ) | Set-Content -Encoding ascii dist\SHA256SUMS.txt
+          $assets = @($installer.FullName, 'dist\PowerBay-native-x64.zip', 'dist\SHA256SUMS.txt')
 
           $sig = Get-AuthenticodeSignature $installer.FullName
           Write-Host "Firma del instalador: $($sig.Status) / $($sig.SignerCertificate.Subject)"
 
-          $notes = @("Instalador de PowerBay $version para Windows 10/11 x64.", '', 'Descargá `' + $installer.Name + '`, ejecutalo y seguí el asistente (no requiere administrador).', '')
+          $notes = @(
+            "Instalador en línea de PowerBay $version para Windows 10/11 x64.", '',
+            'Descargá `' + $installer.Name + '` y ejecutalo (no requiere administrador). Necesita internet: durante la instalación baja las librerías nativas (`PowerBay-native-x64.zip`, de este mismo release), el runtime de C++ y .NET 10 si faltan, y yt-dlp.', ''
+          )
           if ($env:SIGN_ENABLED -eq 'true') {
             $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new($env:PFX_PATH, $env:PFX_PWD)
             if ($cert.Subject -eq $cert.Issuer) {
@@ -122,7 +155,7 @@ jobs:
             $notes += '**Firma:** este instalador no está firmado; Windows SmartScreen mostrará un aviso.'
           }
           $notes += ''
-          $notes += "Verificá la descarga con ``SHA256SUMS.txt``."
+          $notes += 'Verificá las descargas con `SHA256SUMS.txt`.'
           $notes | Set-Content -Encoding utf8 notes.md
 
           gh release create $env:TAG @assets --title "PowerBay $version" --notes-file notes.md --generate-notes --verify-tag
