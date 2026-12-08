@@ -205,9 +205,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var dir = Environment.GetEnvironmentVariable("POWERBAY_DATA")
                   ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PowerBay");
-        // Renombrado PowerBay -> PowerBay: conserva la biblioteca de quien ya la tenía.
-        var old = Path.Combine(Path.GetDirectoryName(dir) ?? "", "Vibra");
-        if (Environment.GetEnvironmentVariable("POWERBAY_DATA") is null && !Directory.Exists(dir) && Directory.Exists(old)) Directory.Move(old, dir);
         Directory.CreateDirectory(dir);
         DataDir = dir;
         var db = LibraryDb.Open(Path.Combine(dir, "library.db"));
