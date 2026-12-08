@@ -232,6 +232,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Visual = new VisualizerViewModel(_player);
         Appearance = new AppearanceViewModel(_settings);
         Sound = new SoundViewModel(_player, _player, _settings, new EqPresetStore(db));
+        Sound.PullVolume(Volume); Sound.VolumeSink = v => Volume = v;
         RestoreQueue();
         _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Normal, (_, _) => OnTick());
         _timer.Start();
@@ -500,7 +501,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public void SeekTo(double ms) => _pc?.Seek(TimeSpan.FromMilliseconds(ms));
 
     partial void OnIsPlayingChanged(bool value) => OnPropertyChanged(nameof(PlayGlyph));
-    partial void OnVolumeChanged(double value) { if (_player is not null && _fadeBase < 0) _player.Volume = (float)value; }
+    partial void OnVolumeChanged(double value) { Sound?.PullVolume(value); if (_player is not null && _fadeBase < 0) _player.Volume = (float)value; }
 
     private void RefreshQueue()
     {

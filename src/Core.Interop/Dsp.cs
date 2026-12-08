@@ -14,6 +14,12 @@ public readonly record struct ReplayGainTags(float TrackGainDb, float TrackPeak,
             : new((float)(tg ?? double.NaN), (float)(tp ?? double.NaN), (float)(ag ?? double.NaN), (float)(ap ?? double.NaN));
 }
 
+/// <summary>Reverb: todo 0..1 salvo PreDelayMs (0..100).</summary>
+public readonly record struct ReverbSettings(float Damp, float Filter, float Fade, float PreDelayMs, float PreDelayMix, float Size, float Mix)
+{
+    public static ReverbSettings Default => new(0.5f, 0f, 0f, 0f, 0.5f, 0.5f, 0.25f);
+}
+
 /// <summary>Controles de sonido del core. Seguros desde cualquier hilo; se aplican en el siguiente bloque de audio.</summary>
 public interface IDspEngine
 {
@@ -21,6 +27,11 @@ public interface IDspEngine
     void SetEq(bool enabled, float preampDb, IReadOnlyList<EqBand> bands);
     void SetTone(bool enabled, float bassDb, float trebleDb);
     void SetLimiter(bool enabled, float ceilingDb);
+    /// <summary>Balance -1 (izq)..1 (der), ensanchado 0..1 (M/S) y mono.</summary>
+    void SetSpace(float balance, float expand, bool mono);
+    void SetReverb(bool enabled, ReverbSettings reverb);
+    /// <summary>Tempo sin cambiar el tono, 0.5..2 (1 = apagado). Posición y duración siguen en tiempo de la pista.</summary>
+    void SetTempo(float ratio);
     void SetReplayGain(ReplayGainMode mode, float preampDb, float fallbackDb, bool preventClip);
     void SetCrossfade(int ms);
 }

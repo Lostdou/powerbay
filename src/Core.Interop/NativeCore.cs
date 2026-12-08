@@ -25,6 +25,9 @@ internal static partial class NativeCore
     [LibraryImport(Lib, EntryPoint = "powerbay_set_eq")] internal static partial int SetEq(IntPtr p, int enabled, float preampDb, ReadOnlySpan<NativeBand> bands, int n);
     [LibraryImport(Lib, EntryPoint = "powerbay_set_tone")] internal static partial int SetTone(IntPtr p, int enabled, float bassDb, float trebleDb);
     [LibraryImport(Lib, EntryPoint = "powerbay_set_limiter")] internal static partial int SetLimiter(IntPtr p, int enabled, float ceilingDb);
+    [LibraryImport(Lib, EntryPoint = "powerbay_set_space")] internal static partial int SetSpace(IntPtr p, float balance, float expand, int mono);
+    [LibraryImport(Lib, EntryPoint = "powerbay_set_reverb")] internal static partial int SetReverb(IntPtr p, int enabled, in ReverbSettings r);
+    [LibraryImport(Lib, EntryPoint = "powerbay_set_tempo")] internal static partial int SetTempo(IntPtr p, float ratio);
     [LibraryImport(Lib, EntryPoint = "powerbay_set_replaygain")] internal static partial int SetReplayGain(IntPtr p, int mode, float preampDb, float fallbackDb, int preventClip);
     [LibraryImport(Lib, EntryPoint = "powerbay_set_crossfade")] internal static partial int SetCrossfade(IntPtr p, int ms);
     [LibraryImport(Lib, EntryPoint = "powerbay_eq_response")] internal static partial int EqResponse(float preampDb, ReadOnlySpan<NativeBand> bands, int n, int sampleRate, ReadOnlySpan<float> freqs, int count, Span<float> outDb);

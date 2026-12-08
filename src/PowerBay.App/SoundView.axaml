@@ -8,6 +8,14 @@
   <ScrollViewer>
     <StackPanel Spacing="22" Margin="0,0,16,24" MaxWidth="900" HorizontalAlignment="Left">
 
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <ToggleButton Classes="pillchk" Content="Ecualizador" IsChecked="{Binding TabEq}" />
+        <ToggleButton Classes="pillchk" Content="Knobs" IsChecked="{Binding TabKnobs}" />
+        <ToggleButton Classes="pillchk" Content="Reverb" IsChecked="{Binding TabReverb}" />
+      </StackPanel>
+
+      <StackPanel Spacing="22" IsVisible="{Binding TabEq}">
+
       <!-- Ecualizador -->
       <StackPanel Spacing="10">
         <StackPanel Orientation="Horizontal" Spacing="10">
@@ -132,6 +140,54 @@
         <TextBlock Text="{Binding OutputInfo}" Foreground="{DynamicResource PowerBayText2}" />
         <TextBlock Text="{Binding OutputMessage}" Foreground="#E0A030" TextWrapping="Wrap" IsVisible="{Binding OutputMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
         <TextBlock Text="Sin EQ, tono ni volumen (y sin ReplayGain) la salida es idéntica a la del archivo en 16/24/32 bit." FontSize="11" Foreground="{DynamicResource PowerBayText3}" TextWrapping="Wrap" />
+      </StackPanel>
+      </StackPanel>
+
+      <!-- Knobs: balance, ensanchado, tempo, mono, volumen -->
+      <StackPanel Spacing="18" IsVisible="{Binding TabKnobs}">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <ToggleButton Classes="pillchk" Content="Mono" IsChecked="{Binding Mono}" ToolTip.Tip="Mezcla izquierda y derecha en ambos canales" />
+          <Button Classes="pill text" Height="46" Content="Reset" Command="{Binding ResetKnobsCommand}" ToolTip.Tip="Balance, ensanchado, tempo y mono a su valor de fábrica" />
+        </StackPanel>
+        <WrapPanel ItemSpacing="30" LineSpacing="22">
+          <local:KnobBox Label="Balance" Minimum="-100" Maximum="100" Neutral="0" Arc="FromCenter" Signed="True" Value="{Binding Balance}" />
+          <local:KnobBox Label="Stereo Expand" Minimum="0" Maximum="100" Value="{Binding Expand}" Dimmed="{Binding Mono}" />
+          <StackPanel Spacing="6">
+            <local:KnobBox Label="Tempo" Minimum="-50" Maximum="100" Neutral="0" Arc="FromCenter" Signed="True" Value="{Binding TempoPct}" />
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+              <Button Classes="pill text" Height="40" MinWidth="44" Content="−" Command="{Binding TempoStepCommand}" CommandParameter="-1" ToolTip.Tip="Tempo −1 %" />
+              <TextBlock Text="{Binding TempoText}" VerticalAlignment="Center" MinWidth="48" TextAlignment="Center" Foreground="{DynamicResource PowerBayText2}" />
+              <Button Classes="pill text" Height="40" MinWidth="44" Content="+" Command="{Binding TempoStepCommand}" CommandParameter="1" ToolTip.Tip="Tempo +1 %" />
+            </StackPanel>
+          </StackPanel>
+          <local:KnobBox Label="Volumen" Size="148" Minimum="0" Maximum="100" ArcColor="#2BC4F0" Value="{Binding Volume}" />
+        </WrapPanel>
+        <TextBlock Text="El tempo cambia la velocidad sin cambiar el tono (WSOLA). Doble clic en una perilla: valor de fábrica." FontSize="11" Foreground="{DynamicResource PowerBayText3}" />
+      </StackPanel>
+
+      <!-- Reverb -->
+      <StackPanel Spacing="18" IsVisible="{Binding TabReverb}">
+        <StackPanel Orientation="Horizontal" Spacing="10">
+          <ToggleButton Classes="pillchk" Content="Reverb" IsChecked="{Binding RevEnabled}" />
+        </StackPanel>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <ComboBox ItemsSource="{Binding RevPresets}" SelectedItem="{Binding RevPreset}" PlaceholderText="Preset de reverb" HorizontalAlignment="Stretch" Height="46" />
+          <Button Grid.Column="1" Classes="pill text" Height="46" Content="Reset" Command="{Binding ResetReverbCommand}" />
+        </Grid>
+        <WrapPanel ItemSpacing="26" LineSpacing="22">
+          <local:KnobBox Label="Damp" Value="{Binding RevDamp}" Dimmed="{Binding !RevEnabled}" />
+          <local:KnobBox Label="Filter" Value="{Binding RevFilter}" Dimmed="{Binding !RevEnabled}" />
+          <local:KnobBox Label="Fade" Value="{Binding RevFade}" Dimmed="{Binding !RevEnabled}" />
+          <local:KnobBox Label="Pre-Delay" Unit=" ms" Value="{Binding RevPreDelay}" Dimmed="{Binding !RevEnabled}" />
+          <local:KnobBox Label="Pre-Delay Mix" Value="{Binding RevPreMix}" Dimmed="{Binding !RevEnabled}" />
+          <local:KnobBox Label="Size" Value="{Binding RevSize}" Dimmed="{Binding !RevEnabled}" />
+          <local:KnobBox Label="Mix" Value="{Binding RevMix}" Dimmed="{Binding !RevEnabled}" />
+        </WrapPanel>
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox Classes="pillbox" Text="{Binding RevName}" PlaceholderText="Nombre para guardar este reverb" />
+          <Button Grid.Column="1" Classes="pill text" Height="46" Content="Guardar" Command="{Binding SaveReverbCommand}" />
+        </Grid>
+        <TextBlock Text="{Binding Message}" Foreground="{DynamicResource PowerBayText2}" FontSize="12" IsVisible="{Binding Message.Length}" />
       </StackPanel>
     </StackPanel>
   </ScrollViewer>

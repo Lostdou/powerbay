@@ -58,7 +58,7 @@ if (args.Contains("--test"))
     try
     {
         p.SetEq(true, -3f, [new EqBand(BandType.LowShelf, 100, 0.707f, 4f), new EqBand(BandType.Peak, 3000, 1f, -2f)]);
-        p.SetTone(true, 2f, -1f); p.SetLimiter(true, -0.5f); p.SetReplayGain(ReplayGainMode.Track, 0f, -6f, true); p.SetCrossfade(3000);
+        p.SetTone(true, 2f, -1f); p.SetLimiter(true, -0.5f); p.SetSpace(0.2f, 0.3f, false); p.SetReverb(true, ReverbSettings.Default); p.SetTempo(1.1f); p.SetReplayGain(ReplayGainMode.Track, 0f, -6f, true); p.SetCrossfade(3000);
         Check(true, "setters DSP aceptados por el core");
     }
     catch (PowerBayException ex) { Check(false, "setters DSP: " + ex.Message); }

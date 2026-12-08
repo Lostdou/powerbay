@@ -148,9 +148,17 @@ public sealed class Knob : Control
     public static readonly StyledProperty<KnobArc> ArcProperty = AvaloniaProperty.Register<Knob, KnobArc>(nameof(Arc), KnobArc.None);
     public static readonly StyledProperty<Color?> ArcColorProperty = AvaloniaProperty.Register<Knob, Color?>(nameof(ArcColor));
     public static readonly StyledProperty<bool> DimmedProperty = AvaloniaProperty.Register<Knob, bool>(nameof(Dimmed));
+    public static readonly StyledProperty<double> NeutralProperty = AvaloniaProperty.Register<Knob, double>(nameof(Neutral), double.NaN);
+    public static readonly StyledProperty<double> ColorScaleProperty = AvaloniaProperty.Register<Knob, double>(nameof(ColorScale), 1);
     private bool _drag; private double _y0, _v0;
 
-    static Knob() => AffectsRender<Knob>(ValueProperty, MinimumProperty, MaximumProperty, ArcProperty, ArcColorProperty, DimmedProperty);
+    static Knob() => AffectsRender<Knob>(ValueProperty, MinimumProperty, MaximumProperty, ArcProperty, ArcColorProperty, DimmedProperty, NeutralProperty, ColorScaleProperty);
+
+    /// <summary>Valor "de fábrica": doble clic, Inicio y origen del arco centrado. NaN = el punto medio.</summary>
+    public double Neutral { get => GetValue(NeutralProperty); set => SetValue(NeutralProperty, value); }
+    /// <summary>Con color por valor: dB equivalentes por unidad de Value (1 si Value ya son dB; 0,15 para un 0..100 %).</summary>
+    public double ColorScale { get => GetValue(ColorScaleProperty); set => SetValue(ColorScaleProperty, value); }
+    private double Home => double.IsNaN(Neutral) ? (Minimum + Maximum) / 2 : Neutral;
 
     /// <summary>Arco de valor alrededor de la perilla: desde el mínimo o desde el centro (None = sin arco).</summary>
     public KnobArc Arc { get => GetValue(ArcProperty); set => SetValue(ArcProperty, value); }
@@ -202,9 +210,9 @@ public sealed class Knob : Control
         if (Dimmed) return;
         var t = (Value - Minimum) / (Maximum - Minimum);
         var a = a0 + (a1 - a0) * t;
-        var from = Arc == KnobArc.FromCenter ? 0 : a0;
+        var from = Arc == KnobArc.FromCenter ? a0 + (a1 - a0) * (Home - Minimum) / (Maximum - Minimum) : a0;
         var (lo, hi) = a < from ? (a, from) : (from, a);
-        var col = ArcColor ?? EqColor.For(Value);
+        var col = ArcColor ?? EqColor.For((Value - (Arc == KnobArc.FromCenter ? Home : Minimum)) * ColorScale);
         Stroke(lo, hi, new SolidColorBrush(Color.FromArgb(0x40, col.R, col.G, col.B)), 11);   // brillo
         Stroke(lo, hi, new SolidColorBrush(col), 5);
     }
@@ -218,7 +226,7 @@ public sealed class Knob : Control
         {
             case Key.Up or Key.Right: Value += step; break;
             case Key.Down or Key.Left: Value -= step; break;
-            case Key.Home: Value = (Minimum + Maximum) / 2; break;
+            case Key.Home: Value = Home; break;
             default: return;
         }
         _kbd = true; e.Handled = true; InvalidateVisual();
@@ -230,7 +238,7 @@ public sealed class Knob : Control
     {
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
-        if (e.ClickCount == 2) { Value = (Minimum + Maximum) / 2; return; }
+        if (e.ClickCount == 2) { Value = Home; return; }
         _drag = true; _y0 = e.GetPosition(this).Y; _v0 = Value; e.Pointer.Capture(this);
     }
 

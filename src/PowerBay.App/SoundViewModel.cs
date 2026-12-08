@@ -32,6 +32,12 @@ public sealed record PresetRow(string Title, string Subtitle, bool IsHeader, boo
     public string Icon => Preset?.Kind == "graphic" ? "\ue429" : "\ue8b8";   // equalizer / tune
 }
 
+/// <summary>Preset de reverb (valores en la escala de los knobs: 0..100, pre-delay en ms).</summary>
+public sealed record ReverbPreset(string Name, double Damp, double Filter, double Fade, double PreDelay, double PreMix, double Size, double Mix, bool BuiltIn = false)
+{
+    public override string ToString() => Name;
+}
+
 /// <summary>Estado de la pantalla "Sonido": EQ, tono, limitador, ReplayGain y crossfade. Aplica al core y lo guarda en settings.</summary>
 public sealed partial class SoundViewModel : ObservableObject
 {
@@ -68,6 +74,32 @@ public sealed partial class SoundViewModel : ObservableObject
     [ObservableProperty] private double _rgPreamp, _rgFallback = -6;
     [ObservableProperty] private bool _preventClip = true;
     [ObservableProperty] private double _crossfadeSec;
+
+    // Pestañas: 0 Ecualizador, 1 Knobs (balance, ensanchado, tempo, mono, volumen), 2 Reverb
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(TabEq), nameof(TabKnobs), nameof(TabReverb))] private int _tab;
+    public bool TabEq { get => Tab == 0; set { if (value) Tab = 0; else OnPropertyChanged(); } }
+    public bool TabKnobs { get => Tab == 1; set { if (value) Tab = 1; else OnPropertyChanged(); } }
+    public bool TabReverb { get => Tab == 2; set { if (value) Tab = 2; else OnPropertyChanged(); } }
+
+    // Knobs
+    [ObservableProperty] private double _balance, _expand, _tempoPct;   // -100..100, 0..100, -50..100
+    [ObservableProperty] private bool _mono;
+    [ObservableProperty] private double _volume = 100;                  // 0..100 (el volumen del reproductor)
+    public Action<double>? VolumeSink { get; set; }                       // MainViewModel: aplica el volumen (0..1)
+    private bool _syncingVolume;
+    public string TempoText => TempoPct == 0 ? "1,00×" : $"{1 + TempoPct / 100:0.00}×";
+
+    // Reverb
+    [ObservableProperty] private bool _revEnabled;
+    [ObservableProperty] private double _revDamp = 50, _revFilter, _revFade, _revPreDelay, _revPreMix = 50, _revSize = 50, _revMix = 25;
+    [ObservableProperty] private ReverbPreset? _revPreset;
+    [ObservableProperty] private string _revName = "";
+    public ObservableCollection<ReverbPreset> RevPresets { get; } = [];
+    private static readonly ReverbPreset[] RevBuiltins =
+    [
+        new("Habitación", 60, 0, 10, 0, 50, 25, 18, true), new("Estudio", 45, 0, 0, 5, 50, 40, 22, true), new("Sala", 40, 10, 0, 12, 50, 55, 28, true),
+        new("Auditorio", 35, 15, 0, 25, 60, 72, 32, true), new("Catedral", 30, 25, 0, 45, 70, 92, 38, true), new("Plate", 20, 0, 15, 0, 40, 60, 30, true),
+    ];
 
     // Salida
     public ObservableCollection<string> Devices { get; } = [];
@@ -280,6 +312,28 @@ public sealed partial class SoundViewModel : ObservableObject
     partial void OnToneEnabledChanged(bool value) => ApplyTone();
     partial void OnBassChanged(double value) => ApplyTone();
     partial void OnTrebleChanged(double value) => ApplyTone();
+    partial void OnBalanceChanged(double value) => ApplySpace();
+    partial void OnExpandChanged(double value) => ApplySpace();
+    partial void OnMonoChanged(bool value) => ApplySpace();
+    partial void OnTempoPctChanged(double value) { OnPropertyChanged(nameof(TempoText)); ApplyTempo(); }
+    partial void OnVolumeChanged(double value) { if (!_syncingVolume) VolumeSink?.Invoke(value / 100); }
+    partial void OnRevEnabledChanged(bool value) => ApplyReverb();
+    partial void OnRevDampChanged(double value) => ApplyReverb();
+    partial void OnRevFilterChanged(double value) => ApplyReverb();
+    partial void OnRevFadeChanged(double value) => ApplyReverb();
+    partial void OnRevPreDelayChanged(double value) => ApplyReverb();
+    partial void OnRevPreMixChanged(double value) => ApplyReverb();
+    partial void OnRevSizeChanged(double value) => ApplyReverb();
+    partial void OnRevMixChanged(double value) => ApplyReverb();
+    partial void OnRevPresetChanged(ReverbPreset? value)
+    {
+        if (_loading || value is null) return;
+        _loading = true;
+        (RevDamp, RevFilter, RevFade, RevPreDelay, RevPreMix, RevSize, RevMix) = (value.Damp, value.Filter, value.Fade, value.PreDelay, value.PreMix, value.Size, value.Mix);
+        _loading = false;
+        RevName = value.BuiltIn ? "" : value.Name;
+        ApplyReverb();
+    }
     partial void OnLimiterEnabledChanged(bool value) => ApplyLimiter();
     partial void OnCeilingChanged(double value) => ApplyLimiter();
     partial void OnRgModeChanged(int value) => ApplyRg();
@@ -302,6 +356,38 @@ public sealed partial class SoundViewModel : ObservableObject
 
     private void ApplyEq() => _dsp?.SetEq(EqEnabled, (float)Preamp, ToBands());
     private void ApplyTone() { if (_loading) return; _dsp?.SetTone(ToneEnabled, (float)Bass, (float)Treble); Dirty(); }
+    private void ApplySpace() { if (_loading) return; _dsp?.SetSpace((float)(Balance / 100), (float)(Expand / 100), Mono); Dirty(); }
+    private void ApplyTempo() { if (_loading) return; _dsp?.SetTempo((float)(1 + TempoPct / 100)); Dirty(); }
+    private void ApplyReverb()
+    {
+        if (_loading) return;
+        _dsp?.SetReverb(RevEnabled, new ReverbSettings((float)(RevDamp / 100), (float)(RevFilter / 100), (float)(RevFade / 100), (float)RevPreDelay, (float)(RevPreMix / 100), (float)(RevSize / 100), (float)(RevMix / 100)));
+        Dirty();
+    }
+
+    /// <summary>El volumen cambió fuera de esta pantalla (barra inferior): refleja sin devolverlo.</summary>
+    public void PullVolume(double v) { _syncingVolume = true; Volume = Math.Round(v * 100); _syncingVolume = false; }
+
+    [RelayCommand] private void TempoStep(string delta) => TempoPct = Math.Clamp(TempoPct + double.Parse(delta, CultureInfo.InvariantCulture), -50, 100);
+    [RelayCommand] private void ResetKnobs() { Balance = 0; Expand = 0; TempoPct = 0; Mono = false; }
+    [RelayCommand]
+    private void ResetReverb()
+    {
+        _loading = true; (RevDamp, RevFilter, RevFade, RevPreDelay, RevPreMix, RevSize, RevMix) = (50, 0, 0, 0, 50, 50, 25); RevPreset = null; _loading = false;
+        RevName = ""; ApplyReverb();
+    }
+    [RelayCommand]
+    private void SaveReverb()
+    {
+        var name = RevName.Trim();
+        if (name.Length == 0 || RevBuiltins.Any(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { Message = "Poné un nombre propio para el preset de reverb."; return; }
+        var p = new ReverbPreset(name, RevDamp, RevFilter, RevFade, RevPreDelay, RevPreMix, RevSize, RevMix);
+        var i = RevPresets.ToList().FindIndex(x => !x.BuiltIn && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (i >= 0) RevPresets[i] = p; else RevPresets.Add(p);
+        _loading = true; RevPreset = p; _loading = false;
+        Message = $"Guardado el reverb «{name}»."; Dirty();
+    }
+
     private void ApplyLimiter() { if (_loading) return; _dsp?.SetLimiter(LimiterEnabled, (float)Ceiling); Dirty(); }
     private void ApplyRg() { if (_loading) return; _dsp?.SetReplayGain((ReplayGainMode)RgMode, (float)RgPreamp, (float)RgFallback, PreventClip); Dirty(); }
     private void ApplyOutput()
@@ -362,6 +448,15 @@ public sealed partial class SoundViewModel : ObservableObject
         RgMode = (int)_s.GetDouble("rg.mode", 0); RgPreamp = _s.GetDouble("rg.preamp", 0); RgFallback = _s.GetDouble("rg.fallback", -6);
         PreventClip = _s.GetBool("rg.clip", true);
         CrossfadeSec = _s.GetDouble("xfade.sec", 0);
+        Balance = _s.GetDouble("space.balance", 0); Expand = _s.GetDouble("space.expand", 0); Mono = _s.GetBool("space.mono", false);
+        TempoPct = _s.GetDouble("tempo.pct", 0);
+        RevEnabled = _s.GetBool("rev.enabled", false);
+        (RevDamp, RevFilter, RevFade, RevPreDelay, RevPreMix, RevSize, RevMix) = (_s.GetDouble("rev.damp", 50), _s.GetDouble("rev.filter", 0), _s.GetDouble("rev.fade", 0),
+            _s.GetDouble("rev.pre", 0), _s.GetDouble("rev.premix", 50), _s.GetDouble("rev.size", 50), _s.GetDouble("rev.mix", 25));
+        RevPresets.Clear();
+        foreach (var b in RevBuiltins) RevPresets.Add(b);
+        try { foreach (var u in JsonSerializer.Deserialize<List<ReverbPreset>>(_s.Get("rev.presets") ?? "[]", Json) ?? []) RevPresets.Add(u with { BuiltIn = false }); } catch { /* lista dañada: solo los incluidos */ }
+        RevPreset = RevPresets.FirstOrDefault(x => x.Name == _s.Get("rev.preset"));
         _loading = false;
 
         if (saved is not null)
@@ -384,7 +479,7 @@ public sealed partial class SoundViewModel : ObservableObject
         else ApplyPreset(EqBuiltins.All[0]);
         _loading = false;
         foreach (var g in Graphic) g.Dim = !EqEnabled;
-        ApplyEq(); ApplyTone(); ApplyLimiter(); ApplyRg();
+        ApplyEq(); ApplyTone(); ApplyLimiter(); ApplyRg(); ApplySpace(); ApplyTempo(); ApplyReverb();
         _dsp?.SetCrossfade((int)(CrossfadeSec * 1000));
         LoadOutput();
         RedrawCurve();
@@ -401,6 +496,10 @@ public sealed partial class SoundViewModel : ObservableObject
             _s.SetBool("limiter.enabled", LimiterEnabled); _s.SetDouble("limiter.ceiling", Ceiling);
             _s.SetDouble("rg.mode", RgMode); _s.SetDouble("rg.preamp", RgPreamp); _s.SetDouble("rg.fallback", RgFallback); _s.SetBool("rg.clip", PreventClip);
             _s.SetDouble("xfade.sec", CrossfadeSec);
+            _s.SetDouble("space.balance", Balance); _s.SetDouble("space.expand", Expand); _s.SetBool("space.mono", Mono); _s.SetDouble("tempo.pct", TempoPct);
+            _s.SetBool("rev.enabled", RevEnabled); _s.SetDouble("rev.damp", RevDamp); _s.SetDouble("rev.filter", RevFilter); _s.SetDouble("rev.fade", RevFade);
+            _s.SetDouble("rev.pre", RevPreDelay); _s.SetDouble("rev.premix", RevPreMix); _s.SetDouble("rev.size", RevSize); _s.SetDouble("rev.mix", RevMix);
+            _s.Set("rev.preset", RevPreset?.Name ?? ""); _s.Set("rev.presets", JsonSerializer.Serialize(RevPresets.Where(x => !x.BuiltIn).ToList(), Json));
             _s.Set("out.device", DeviceIndex > 0 && DeviceIndex < Devices.Count ? Devices[DeviceIndex] : "");
             _s.SetBool("out.exclusive", Exclusive); _s.SetBool("out.follow", FollowRate); _s.SetBool("out.dither", Dither);
         }

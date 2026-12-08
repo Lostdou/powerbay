@@ -68,6 +68,9 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
     }
     public void SetTone(bool enabled, float bassDb, float trebleDb) => Check(NativeCore.SetTone(H, enabled ? 1 : 0, bassDb, trebleDb), "tono");
     public void SetLimiter(bool enabled, float ceilingDb) => Check(NativeCore.SetLimiter(H, enabled ? 1 : 0, ceilingDb), "limitador");
+    public void SetSpace(float balance, float expand, bool mono) => Check(NativeCore.SetSpace(H, balance, expand, mono ? 1 : 0), "balance");
+    public void SetReverb(bool enabled, ReverbSettings reverb) => Check(NativeCore.SetReverb(H, enabled ? 1 : 0, in reverb), "reverb");
+    public void SetTempo(float ratio) => Check(NativeCore.SetTempo(H, ratio), "tempo");
     public void SetReplayGain(ReplayGainMode mode, float preampDb, float fallbackDb, bool preventClip) =>
         Check(NativeCore.SetReplayGain(H, (int)mode, preampDb, fallbackDb, preventClip ? 1 : 0), "ReplayGain");
     public void Spectrum(Span<float> db) { var rc = NativeCore.Spectrum(H, db, db.Length); if (rc < 0) Check(rc, "espectro"); }
