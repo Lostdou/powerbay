@@ -14,26 +14,8 @@ public static class EqBuiltins
     public static readonly double[] GraphicFreqs = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
     public const double GraphicQ = 1.41;   // ~1 octava entre bandas
 
-    public static EqPreset Graphic(string name, params double[] gains)
-    {
-        var bands = GraphicFreqs.Select((f, i) => new EqBandSpec("peak", f, GraphicQ, i < gains.Length ? gains[i] : 0)).ToList();
-        // Preamp negativo igual a la mayor subida: así el preset no recorta por sí solo.
-        return new EqPreset(0, name, "builtin", "graphic", -Math.Max(0, gains.DefaultIfEmpty(0).Max()), bands);
-    }
-
-    public static IReadOnlyList<EqPreset> All { get; } =
-    [
-        Graphic("Plano", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-        Graphic("Más graves", 6, 5, 4, 2, 0, 0, 0, 0, 0, 0),
-        Graphic("Menos graves", -6, -5, -4, -2, 0, 0, 0, 0, 0, 0),
-        Graphic("Más agudos", 0, 0, 0, 0, 0, 1, 3, 5, 6, 6),
-        Graphic("Voces", -2, -2, -1, 1, 3, 4, 3, 1, 0, -1),
-        Graphic("Rock", 5, 4, 2, -1, -2, -1, 2, 4, 5, 5),
-        Graphic("Pop", -1, 2, 4, 5, 3, 0, -1, -1, -1, -1),
-        Graphic("Jazz", 3, 2, 1, 2, -2, -2, 0, 1, 2, 3),
-        Graphic("Clásica", 4, 3, 2, 1, -1, -1, 0, 2, 3, 4),
-        Graphic("Electrónica", 5, 4, 1, 0, -2, 2, 1, 1, 4, 5),
-    ];
+    /// <summary>Presets incluidos (BuiltinPresets.cs). El primero es "Plano".</summary>
+    public static IReadOnlyList<EqPreset> All => BuiltinPresets.All;
 }
 
 /// <summary>Importa los presets paramétricos de AutoEq (ParametricEQ.txt, formato Equalizer APO).</summary>

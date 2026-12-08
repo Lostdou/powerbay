@@ -12,6 +12,6 @@ Todos enlazados dinámicamente (DLL junto al ejecutable); se pueden reemplazar p
 | Avalonia, CommunityToolkit.Mvvm | UI .NET | MIT |
 | TagLibSharp | etiquetas | LGPL-2.1 |
 | Microsoft.Data.Sqlite (SQLite) | biblioteca | MIT / dominio público |
-| AutoEq (`data/autoeq`) | presets de ecualización | MIT (ver `data/autoeq/README.md`) |
+| AutoEq (`data/autoeq/autoeq.db`) | catálogo de presets de ecualización | MIT (datos AutoEq; ver `data/autoeq/README.md`) |
 
 Los presets de `data/presets/PowerBay - *.milk` son originales de este proyecto.

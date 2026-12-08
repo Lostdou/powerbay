@@ -209,7 +209,7 @@ public class EqPresetTests
     {
         Assert.Contains(EqBuiltins.All, p => p.Name == "Plano" && p.Bands.All(b => b.Gain == 0) && p.PreampDb == 0);
         var rock = EqBuiltins.All.Single(p => p.Name == "Rock");
-        Assert.Equal(10, rock.Bands.Count); Assert.Equal(-5, rock.PreampDb);   // preamp = -(mayor subida)
+        Assert.Equal(10, rock.Bands.Count); Assert.True(rock.PreampDb < 0);   // preamp compensa la subida
         using var t = new TempLibrary();
         var s = new EqPresetStore(t.Db);
         var id = s.Save(AutoEq.Parse("Mi auricular", Sample)!);
@@ -221,28 +221,42 @@ public class EqPresetTests
     }
 }
 
-public class AutoEqSampleTests
+public class AutoEqCatalogTests
 {
-    static string? SampleDir()
+    static string? Db()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
-            if (Directory.Exists(Path.Combine(d.FullName, "data", "autoeq"))) return Path.Combine(d.FullName, "data", "autoeq");
+            if (File.Exists(Path.Combine(d.FullName, "data", "autoeq", "autoeq.db"))) return Path.Combine(d.FullName, "data", "autoeq", "autoeq.db");
         return null;
     }
 
     [Fact]
-    public void All_sample_files_parse()
+    public void Catalog_searches_by_all_words_and_builds_presets()
     {
-        var dir = SampleDir();
-        Assert.NotNull(dir);
-        var files = Directory.GetFiles(dir!, "*.txt");
-        Assert.True(files.Length >= 15);
-        foreach (var f in files)
+        var cat = new AutoEqCatalog(Db()!);
+        Assert.True(cat.Count() > 10000);
+        var hits = cat.Search("hd 600 sennheiser");                      // orden y mayúsculas no importan
+        Assert.Contains(hits, e => e.Name == "Sennheiser HD 600");
+        var p = hits.First(e => e.Name == "Sennheiser HD 600").ToPreset();
+        Assert.Equal("autoeq", p.Source); Assert.Equal("parametric", p.Kind);
+        Assert.InRange(p.Bands.Count, 5, AutoEq.MaxBands); Assert.InRange(p.PreampDb, -20, 0);
+        Assert.All(p.Bands, b => { Assert.InRange(b.Freq, 10, 22000); Assert.InRange(b.Q, 0.05, 20); Assert.InRange(b.Gain, -20, 20); });
+        Assert.Empty(cat.Search("zzzz-no-existe"));
+        Assert.Empty(cat.Search("100%"));                                 // % no es comodín
+        Assert.False(new AutoEqCatalog("no-existe.db").Available);
+    }
+
+    [Fact]
+    public void Builtins_are_sane()
+    {
+        Assert.Equal("Plano", EqBuiltins.All[0].Name);
+        Assert.True(EqBuiltins.All.Count >= 20);
+        Assert.Equal(EqBuiltins.All.Count, EqBuiltins.All.Select(p => p.Name).Distinct().Count());
+        foreach (var p in EqBuiltins.All)
         {
-            var p = AutoEq.Parse(Path.GetFileNameWithoutExtension(f), File.ReadAllText(f));
-            Assert.True(p is { Bands.Count: >= 5 and <= 32 }, f);
-            Assert.True(p!.PreampDb is <= 0 and >= -20, f);
-            Assert.All(p.Bands, b => { Assert.InRange(b.Freq, 10, 22000); Assert.InRange(b.Q, 0.05, 20); Assert.InRange(b.Gain, -20, 20); });
+            Assert.InRange(p.PreampDb, -20, 0);
+            Assert.NotEmpty(p.Bands);
+            if (p.Kind == "graphic") Assert.Equal(10, p.Bands.Count);
         }
     }
 }

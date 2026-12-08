@@ -33,6 +33,7 @@ public sealed partial class SoundViewModel : ObservableObject
     private readonly IOutputEngine? _out;
     private readonly SettingsStore _s;
     private readonly EqPresetStore _store;
+    private readonly AutoEqCatalog _catalog = new(Path.Combine(AppContext.BaseDirectory, "autoeq", "autoeq.db"));
     private readonly DispatcherTimer _saveTimer;
     private bool _loading;
     private List<EqBandSpec> _bands = [];
@@ -72,22 +73,42 @@ public sealed partial class SoundViewModel : ObservableObject
     public SoundViewModel(IDspEngine? dsp, IOutputEngine? output, SettingsStore settings, EqPresetStore store)
     {
         _dsp = dsp; _out = output; _s = settings; _store = store;
+        CatalogSize = _catalog.Count();
         foreach (var f in EqBuiltins.GraphicFreqs) Graphic.Add(new BandVm(this, f >= 1000 ? $"{f / 1000:0.#}k" : $"{f:0}"));
         _saveTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(500), DispatcherPriority.Background, (_, _) => { _saveTimer.Stop(); Persist(); });
-        SeedAutoEq();
         ReloadPresets();
         Load();
     }
 
     // ---- presets ----
-    private void SeedAutoEq()
+    // ---- buscador AutoEq ----
+    public int CatalogSize { get; }
+    public ObservableCollection<AutoEqEntry> Results { get; } = [];
+    [ObservableProperty] private string _searchText = "";
+    [ObservableProperty] private AutoEqEntry? _selectedResult;
+    [ObservableProperty] private string _searchInfo = "";
+    public bool CatalogAvailable => _catalog.Available;
+
+    partial void OnSearchTextChanged(string value)
     {
-        if (_s.GetBool("autoeq.seeded", false)) return;
-        var dir = Path.Combine(AppContext.BaseDirectory, "autoeq");
-        if (Directory.Exists(dir))
-            foreach (var f in Directory.GetFiles(dir, "*.txt"))
-                if (AutoEq.Parse(Path.GetFileNameWithoutExtension(f), File.ReadAllText(f)) is { } p) _store.Save(p);
-        _s.SetBool("autoeq.seeded", true);
+        Results.Clear();
+        var q = value.Trim();
+        if (q.Length == 0) { SearchInfo = ""; return; }
+        var found = _catalog.Search(q);
+        foreach (var e in found) Results.Add(e);
+        SearchInfo = found.Count == 0 ? "Sin resultados." : found.Count == 60 ? "Mostrando los primeros 60; afiná la búsqueda." : $"{found.Count} resultado(s).";
+    }
+
+    partial void OnSelectedResultChanged(AutoEqEntry? value)
+    {
+        if (value is null) return;
+        var p = value.ToPreset();
+        ApplyPreset(p);
+        _loading = true; Selected = null; _loading = false;
+        OnPropertyChanged(nameof(CanDelete));
+        PresetName = p.Name;   // listo para "Guardar preset"
+        EqEnabled = true;
+        Message = $"Aplicado «{p.Name}» ({value.Source}). Guardalo con un nombre si querés conservarlo.";
     }
 
     private void ReloadPresets(string? select = null)

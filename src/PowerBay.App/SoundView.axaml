@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:PowerBay.App"
+             xmlns:lib="using:PowerBay.Library"
              x:Class="PowerBay.App.SoundView"
              x:DataType="local:SoundViewModel">
   <ScrollViewer>
@@ -14,12 +15,23 @@
           <ToggleButton Classes="pillchk" Content="Limit" IsChecked="{Binding LimiterEnabled}" ToolTip.Tip="Limitador" />
         </StackPanel>
         <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
-          <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch">
+          <ComboBox PlaceholderText="Ajuste personalizado" ItemsSource="{Binding Presets}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch">
             <ComboBox.ItemTemplate><DataTemplate x:DataType="local:PresetItem"><TextBlock Text="{Binding Name}" /></DataTemplate></ComboBox.ItemTemplate>
           </ComboBox>
-          <Button Grid.Column="1" Classes="pill text" Height="46" Content="Importar AutoEq…" Name="ImportButton" />
+          <Button Grid.Column="1" Classes="pill text" Height="46" Content="Importar .txt…" Name="ImportButton" />
           <Button Grid.Column="2" Classes="pill text" Height="46" Content="Eliminar" Command="{Binding DeletePresetCommand}" IsEnabled="{Binding CanDelete}" />
         </Grid>
+
+        <!-- buscador AutoEq -->
+        <StackPanel Spacing="6" IsVisible="{Binding CatalogAvailable}">
+          <TextBox Classes="pillbox" Text="{Binding SearchText}" PlaceholderText="{Binding CatalogSize, StringFormat='Buscar auricular en AutoEq ({0:N0} modelos)…'}" />
+          <TextBlock Text="{Binding SearchInfo}" FontSize="12" Foreground="{DynamicResource PowerBayText2}" IsVisible="{Binding SearchInfo.Length}" />
+          <Border Background="{DynamicResource PowerBayPanel}" CornerRadius="12" IsVisible="{Binding Results.Count}" MaxHeight="260">
+            <ListBox ItemsSource="{Binding Results}" SelectedItem="{Binding SelectedResult}" Background="Transparent">
+              <ListBox.ItemTemplate><DataTemplate x:DataType="lib:AutoEqEntry"><TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" /></DataTemplate></ListBox.ItemTemplate>
+            </ListBox>
+          </Border>
+        </StackPanel>
 
         <!-- 10 bandas (preset gráfico) -->
         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" IsVisible="{Binding IsGraphic}">
@@ -74,7 +86,7 @@
         </StackPanel>
 
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-          <TextBox Text="{Binding PresetName}" PlaceholderText="Nombre para guardar el ajuste actual como preset" />
+          <TextBox Classes="pillbox" Text="{Binding PresetName}" PlaceholderText="Nombre para guardar el ajuste actual como preset" />
           <Button Grid.Column="1" Classes="pill text" Height="46" Content="Guardar preset" Command="{Binding SavePresetCommand}" />
         </Grid>
         <TextBlock Text="{Binding Message}" Foreground="{DynamicResource PowerBayText2}" FontSize="12" IsVisible="{Binding Message.Length}" />

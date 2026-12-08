@@ -92,8 +92,9 @@ Reglas de la frontera: cadenas UTF-8; sin excepciones C++ cruzando (`try/catch` 
 ## 5. EQ: formato propio
 
 Preset = `{ preamp_db, kind: graphic|parametric, bands:[{type: peak|lowshelf|highshelf, freq, q, gain}] }` en JSON (`eq_presets.bands`).
-Gráfico = 10 bandas fijas (31…16k) tipo `peak`, Q derivado del ancho de octava. AutoEq: se importa desde el repo upstream
-(`ParametricEQ.txt` → bandas) con un conversor en .NET.
+Gráfico = 10 bandas fijas (31…16k) tipo `peak`, Q derivado del ancho de octava. AutoEq: catálogo buscable `data/autoeq/autoeq.db` (10 328 auriculares; datos de AutoEq, MIT) consultado por `AutoEqCatalog`;
+también se puede importar un `ParametricEQ.txt` suelto (`AutoEq.Parse`). Los presets incluidos viven en código (`BuiltinPresets.cs`);
+los del usuario se guardan por nombre en `eq_presets`.
 Validación F4: respuesta en frecuencia de cada biquad vs fórmula RBJ (±0,1 dB) con `powerbay_eq_response`.
 
 ## 6. Biblioteca y escaneo (.NET)
