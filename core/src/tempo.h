@@ -40,8 +40,8 @@ private:
         for (;;) {
             if (!started_) {
                 if (frames() < H + O) return;
-                out_.insert(out_.end(), in_.begin(), in_.begin() + H * 2);
-                std::copy(in_.begin() + H * 2, in_.begin() + (H + O) * 2, tail_.begin());
+                out_.insert(out_.end(), in_.begin(), in_.begin() + static_cast<std::ptrdiff_t>(H * 2));
+                std::copy(in_.begin() + static_cast<std::ptrdiff_t>(H * 2), in_.begin() + static_cast<std::ptrdiff_t>((H + O) * 2), tail_.begin());
                 nominal_ = H * r_; started_ = true;
                 continue;
             }
@@ -70,7 +70,7 @@ private:
             std::copy(p + H * 2, p + (H + O) * 2, tail_.begin());
             nominal_ += H * r_;
             const long long drop = static_cast<long long>(nominal_) - W / 2 - base_;
-            if (drop > 4096) { in_.erase(in_.begin(), in_.begin() + drop * 2); base_ += drop; }
+            if (drop > 4096) { in_.erase(in_.begin(), in_.begin() + static_cast<std::ptrdiff_t>(drop * 2)); base_ += drop; }
         }
     }
 
