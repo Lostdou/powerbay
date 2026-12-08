@@ -1,11 +1,47 @@
-_work/
 # build
 build/
 out/
 bin/
 obj/
+publish/
+artifacts/
+TestResults/
+packages/
+*.nupkg
+*.pdb
 .vs/
 *.user
 CMakeUserPresets.json
 vcpkg_installed/
 
+# Herramientas externas: yt-dlp y otros ejecutables se bajan/instalan aparte
+tools/*.exe
+tools/yt-dlp*
+
+# Caches y estado local
+.impeccable/
+.claude/settings.local.json
+*.log
+
+# Datos de usuario: la biblioteca y los ajustes viven en %LOCALAPPDATA%\PowerBay
+library.db
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Secretos y credenciales
+.env
+.env.*
+*.pfx
+*.pem
+*.key
+secrets.json
+appsettings.Development.json
+
+# IDE y sistema operativo
+.idea/
+.vscode/
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store

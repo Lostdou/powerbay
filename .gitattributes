@@ -1,0 +1,14 @@
+* text=auto
+
+# Binarios: no normalizar fin de linea
+*.png binary
+*.jpg binary
+*.gif binary
+*.ico binary
+*.db binary
+*.exe binary
+*.dll binary
+
+# Scripts de Windows con CRLF
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
