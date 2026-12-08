@@ -182,6 +182,44 @@
           </StackPanel>
         </DockPanel>
 
+        <!-- Cuentas: Spotify y TIDAL. Sin sesión se ven las credenciales; con sesión solo "Cerrar sesión". -->
+        <ScrollViewer Grid.Row="1" IsVisible="{Binding ShowAccounts}" VerticalScrollBarVisibility="Auto">
+          <ItemsControl ItemsSource="{Binding Accounts.Items}" MaxWidth="560" HorizontalAlignment="Left" Margin="0,0,0,96">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="local:AccountViewModel">
+                <Border Background="{DynamicResource PowerBayPanel}" CornerRadius="22" Padding="20,16" Margin="0,0,0,14">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="{Binding Title}" FontSize="22" FontWeight="Bold" />
+
+                    <!-- con sesión -->
+                    <StackPanel Spacing="10" IsVisible="{Binding Connected}">
+                      <TextBlock Text="{Binding ConnectedText}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                      <Button Classes="pill text" Content="Cerrar sesión" Command="{Binding LogoutCommand}" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Title, StringFormat='Cerrar sesión de {0}'}" />
+                    </StackPanel>
+
+                    <!-- sin sesión -->
+                    <StackPanel Spacing="10" IsVisible="{Binding !Connected}">
+                      <TextBlock Text="{Binding Help}" Foreground="{DynamicResource PowerBayMuted}" FontSize="12" TextWrapping="Wrap" />
+                      <TextBlock Text="Redirect URI" FontWeight="Bold" FontSize="12" />
+                      <TextBox Text="{Binding RedirectUri, Mode=OneWay}" IsReadOnly="True" Classes="pillbox" />
+                      <StackPanel Spacing="10" IsVisible="{Binding ShowFields}">
+                        <TextBlock Text="Client ID" FontWeight="Bold" FontSize="12" />
+                        <TextBox Text="{Binding ClientId}" Classes="pillbox" PlaceholderText="Client ID" AutomationProperties.Name="{Binding Title, StringFormat='Client ID de {0}'}" />
+                        <TextBlock Text="Client Secret" FontWeight="Bold" FontSize="12" IsVisible="{Binding NeedsSecret}" />
+                        <TextBox Text="{Binding ClientSecret}" PasswordChar="•" Classes="pillbox" PlaceholderText="Client Secret" IsVisible="{Binding NeedsSecret}" AutomationProperties.Name="{Binding Title, StringFormat='Client Secret de {0}'}" />
+                        <Button Classes="pill text" Content="Conectar" Command="{Binding ConnectCommand}" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Title, StringFormat='Conectar con {0}'}" />
+                      </StackPanel>
+                      <Button Classes="pill text" Content="Cancelar" Command="{Binding CancelCommand}" IsVisible="{Binding Busy}" HorizontalAlignment="Left" />
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource PowerBayMuted}" IsVisible="{Binding Message.Length}" />
+                  </StackPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+
         <!-- Visualizador -->
         <DockPanel Grid.Row="1" IsVisible="{Binding ShowVisualizer}">
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10" DataContext="{Binding Visual}" x:DataType="local:VisualizerViewModel">

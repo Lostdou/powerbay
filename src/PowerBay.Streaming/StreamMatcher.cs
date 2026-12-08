@@ -44,7 +44,7 @@ public static partial class StreamMatcher
     public static double Score(RemoteTrack t, Candidate c)
     {
         var tt = CoreTitle(t.Title);
-        var ta = Normalize(t.Artist);
+        var ta = Normalize(t.PrimaryArtist);
         var ct = Normalize(c.Title);
         var cc = Normalize(c.Channel.Replace(" - Topic", "", StringComparison.OrdinalIgnoreCase));
         var topic = c.Channel.EndsWith(" - Topic", StringComparison.OrdinalIgnoreCase);

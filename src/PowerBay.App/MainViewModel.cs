@@ -6,10 +6,11 @@ using CommunityToolkit.Mvvm.Input;
 using PowerBay.Interop;
 using PowerBay.Library;
 using PowerBay.Playback;
+using PowerBay.Streaming;
 
 namespace PowerBay.App;
 
-public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders, Playlists, Lyrics, Sound, Visualizer, Appearance, MostPlayed, TopRated }
+public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders, Playlists, Lyrics, Sound, Visualizer, Appearance, MostPlayed, TopRated, Accounts, Spotify, Tidal }
 
 public sealed record NavItem(Section Section, string Name);
 
@@ -67,7 +68,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<NavItem> Nav { get; } =
     [
         new(Section.Songs, "Canciones"), new(Section.Albums, "Álbumes"), new(Section.Artists, "Artistas"),
-        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"), new(Section.Playlists, "Listas"), new(Section.Lyrics, "Letras y marcadores"), new(Section.Sound, "Sonido"), new(Section.Visualizer, "Visualizador"), new(Section.Appearance, "Apariencia"), new(Section.MostPlayed, "Más reproducidas"), new(Section.TopRated, "Mejor valoradas"),
+        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"), new(Section.Playlists, "Listas"), new(Section.Lyrics, "Letras y marcadores"), new(Section.Sound, "Sonido"), new(Section.Visualizer, "Visualizador"), new(Section.Appearance, "Apariencia"), new(Section.Accounts, "Cuentas"), new(Section.Spotify, "Spotify"), new(Section.Tidal, "TIDAL"), new(Section.MostPlayed, "Más reproducidas"), new(Section.TopRated, "Mejor valoradas"),
     ];
     private NavItem N(Section s) => Nav.First(n => n.Section == s);
     private IReadOnlyList<Category>? _cats;
@@ -83,6 +84,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<Category> MenuItems => field ??=
     [
         new(N(Section.Lyrics), "", "#6E7FD8"), new(N(Section.Visualizer), "", "#58B3A0"), new(N(Section.Appearance), "", "#D8A24E"),
+        new(N(Section.Spotify), "\uE8D6", "#58C46E"), new(N(Section.Tidal), "\uE8D6", "#5AB4D8"), new(N(Section.Accounts), "\uE77B", "#B5C95A"),
     ];
     public ObservableCollection<TrackItem> Tracks { get; } = [];
     public ObservableCollection<GroupRow> Groups { get; } = [];
@@ -99,6 +101,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _isEmpty;
     [ObservableProperty] private bool _showSound;
     [ObservableProperty] private bool _showAppearance;
+    [ObservableProperty] private bool _showAccounts;
     [ObservableProperty] private bool _showHome;
     [ObservableProperty] private bool _showMenu;
     [ObservableProperty] private string _headerGlyph = "";
@@ -114,16 +117,19 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _showLyrics;
     [ObservableProperty] private bool _showPlaylistTools;
     [ObservableProperty] private string _newPlaylistName = "";
-    public bool ShowLibrary => !ShowSound && !ShowVisualizer && !ShowLyrics && !ShowAppearance && !ShowHome && !ShowMenu;
+    public bool ShowLibrary => !ShowSound && !ShowVisualizer && !ShowLyrics && !ShowAppearance && !ShowAccounts && !ShowHome && !ShowMenu;
     partial void OnShowHomeChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowMenuChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowAppearanceChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
+    partial void OnShowAccountsChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowSoundChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowLyricsChanged(bool value) => OnPropertyChanged(nameof(ShowLibrary));
     partial void OnShowVisualizerChanged(bool value) { OnPropertyChanged(nameof(ShowLibrary)); Visual.Run(value); }
     public LyricsViewModel Lyrics { get; }
     public SoundViewModel Sound { get; }
     public AppearanceViewModel Appearance { get; }
+    /// <summary>Cuentas de Spotify y TIDAL (credenciales, sesión y listas).</summary>
+    public AccountsViewModel Accounts { get; }
     public VisualizerViewModel Visual { get; }
 
     [ObservableProperty] private string _nowTitle = "Nada en reproducción";
@@ -214,6 +220,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _scanner = new Scanner(db);
         _settings = new SettingsStore(db);
         Online = new OnlineService(() => _settings.Get("ytdlp.path"));
+        Accounts = new AccountsViewModel(_settings);
         CoverCache.RemoteCover = Online.CoverAsync;
         _playlists = new PlaylistStore(db, _repo);
         Lyrics = new LyricsViewModel(_playlists);
@@ -292,14 +299,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [RelayCommand]
     private void GoHome()
     {
-        ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowMenu = false;
+        ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowAccounts = ShowMenu = false;
         ShowHome = true; Tab = 0; Header = "Biblioteca"; CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#6E7FD8";
     }
 
     [RelayCommand]
     private void GoMenu()
     {
-        ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowHome = false;
+        ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowAccounts = ShowHome = false;
         ShowMenu = true; Tab = 3; Header = "Menú"; CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#9A7FD8";
     }
 
@@ -329,8 +336,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowHome = false; ShowMenu = false;
         var cat = Categories.Concat(MenuItems).FirstOrDefault(c => c.Nav.Section == s);
         HeaderGlyph = cat?.Glyph ?? (s == Section.Sound ? "" : ""); HeaderColor = cat?.Color ?? (s == Section.Sound ? "#3DDC3D" : "#6E7FD8");
-        Tab = s switch { Section.Sound => 1, Section.Lyrics or Section.Visualizer or Section.Appearance => 3, _ => 0 };
+        Tab = s switch { Section.Sound => 1, Section.Lyrics or Section.Visualizer or Section.Appearance or Section.Accounts or Section.Spotify or Section.Tidal => 3, _ => 0 };
         ShowAppearance = s == Section.Appearance;
+        ShowAccounts = s == Section.Accounts;
         ShowSound = s == Section.Sound;
         ShowVisualizer = s == Section.Visualizer;
         ShowLyrics = s == Section.Lyrics;
@@ -338,7 +346,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowPlaylistTools = s == Section.Playlists;
         Header = Nav.First(n => n.Section == s).Name;
         CanGoBack = false;
-        if (ShowSound || ShowVisualizer || ShowLyrics || ShowAppearance) return;
+        if (ShowSound || ShowVisualizer || ShowLyrics || ShowAppearance || ShowAccounts) return;
+        if (s is Section.Spotify or Section.Tidal) { _groupSection = s; _ = LoadRemoteLists(s); return; }
         if (s == Section.MostPlayed) { _groupSection = null; ShowTracks(_repo.Tracks(new TrackFilter(Sort: TrackSort.MostPlayed, OnlyPlayed: true))); return; }
         if (s == Section.TopRated) { _groupSection = null; ShowTracks(_repo.Tracks(new TrackFilter(Sort: TrackSort.TopRated, OnlyRated: true)).Where(r => RatingOf(r) >= 4).ToList()); return; }
         if (s == Section.Songs) { _groupSection = null; ShowTracks(_repo.Tracks(new TrackFilter(Sort: TrackSort.Title))); return; }
@@ -354,8 +363,47 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowGroups = true; IsEmpty = Groups.Count == 0;
     }
 
+    // ---- Spotify / TIDAL: listas de la cuenta ----
+    private IReadOnlyList<RemoteList> _remoteLists = [];
+    private IMusicService? ServiceOf(Section? s) => s switch { Section.Spotify => Accounts.Spotify.Service, Section.Tidal => Accounts.Tidal.Service, _ => null };
+
+    private async Task LoadRemoteLists(Section s)
+    {
+        var svc = ServiceOf(s)!;
+        if (!svc.SignedIn) { SelectedNav = N(Section.Accounts); return; }   // sin cuenta no hay nada que listar: lleva a conectarla
+        Groups.Clear(); _remoteLists = []; ShowGroups = true; IsEmpty = false; Status = $"Cargando tus listas de {svc.Name}…";
+        try
+        {
+            var lists = await svc.ListsAsync();
+            if (_groupSection != s || SelectedNav?.Section != s) return;   // ya navegó a otra parte
+            _remoteLists = lists;
+            for (var i = 0; i < lists.Count; i++) Groups.Add(new GroupRow(i, lists[i].Name, lists[i].Count));
+            IsEmpty = Groups.Count == 0; Status = "";
+        }
+        catch (Exception ex) { Status = ex.Message; }
+    }
+
+    private async Task OpenRemoteList(GroupRow g)
+    {
+        var s = _groupSection;
+        if (ServiceOf(s) is not { } svc || g.Id < 0 || g.Id >= _remoteLists.Count) return;
+        var list = _remoteLists[(int)g.Id];
+        Header = list.Name; CanGoBack = true; ShowPlaylistTools = false;
+        Status = $"Cargando «{list.Name}»…";
+        try
+        {
+            var tracks = await svc.ListTracksAsync(list.Id);
+            if (_groupSection != s || Header != list.Name) return;
+            ShowTracks(tracks.Select(Online.Register).ToList());
+            Status = tracks.Count == 0 ? "La lista no tiene pistas que se puedan leer." : "";
+            _groupSection = s;
+        }
+        catch (Exception ex) { Status = ex.Message; }
+    }
+
     public void OpenGroup(GroupRow g)
     {
+        if (_groupSection is Section.Spotify or Section.Tidal) { _ = OpenRemoteList(g); return; }
         if (_groupSection == Section.Playlists)
         {
             _openPlaylist = g.Id; Header = g.Name; ShowPlaylistTools = false;
@@ -397,7 +445,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Status = $"Buscando «{q}» en línea…";
         try
         {
-            var rows = await Online.SearchAsync(q);
+            // Con Spotify/TIDAL conectados salen sus metadatos oficiales (el audio se busca después con yt-dlp); si no, se busca directo en YouTube.
+            var rows = new List<TrackRow>();
+            var services = Accounts.Connected.ToList();
+            if (services.Count == 0) rows.AddRange(await Online.SearchAsync(q));
+            else
+            {
+                var found = await Task.WhenAll(services.Select(async svc =>
+                {
+                    try { return (Tracks: await svc.SearchAsync(q), Error: (string?)null); }
+                    catch (Exception ex) { return (Tracks: (IReadOnlyList<RemoteTrack>)[], Error: ex.Message); }
+                }));
+                // intercalados (uno de cada servicio por vuelta) para que ninguno tape al otro
+                for (var i = 0; found.Any(f => i < f.Tracks.Count); i++)
+                    foreach (var f in found) if (i < f.Tracks.Count) rows.Add(Online.Register(f.Tracks[i]));
+                if (rows.Count == 0 && found.FirstOrDefault(f => f.Error is not null).Error is { } err) throw new InvalidOperationException(err);
+            }
             if (SearchText.Trim() != q) return;   // el usuario siguió escribiendo
             Header = $"En línea: «{q}»"; CanGoBack = false;
             ShowTracks(rows);
@@ -426,7 +489,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     public long CreatePlaylistNamed(string name) => _playlists.Create(name);
-    public void AddToPlaylist(long playlistId, IEnumerable<TrackItem> items) { _playlists.Add(playlistId, items.Select(i => i.Row.Id)); Status = "Agregado a la lista"; }
+    public void AddToPlaylist(long playlistId, IEnumerable<TrackItem> items) { _playlists.Add(playlistId, items.Select(i => i.Row.Id).Where(id => id > 0)); Status = "Agregado a la lista"; }   // las pistas en línea (id 0) no están en la biblioteca
     public void RemoveFromPlaylist(TrackItem t)
     {
         if (_openPlaylist is not { } id) return;

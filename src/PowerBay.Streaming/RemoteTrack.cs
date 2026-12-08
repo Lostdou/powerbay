@@ -3,6 +3,9 @@ namespace PowerBay.Streaming;
 /// <summary>Pista de un servicio de streaming (solo metadatos de su API oficial). El audio se busca aparte.</summary>
 public sealed record RemoteTrack(string Service, string Id, string Title, string Artist, string? Album, long DurationMs, string? Isrc, string? CoverUrl)
 {
+    /// <summary>Solo el primer artista ("Queen, David Bowie" -> "Queen"): casa mejor con el canal y la búsqueda de YouTube.</summary>
+    public string PrimaryArtist => Artist.Split(',', 2)[0].Trim();
+
     /// <summary>Clave estable para cachés y para la ruta virtual de la cola.</summary>
     public string Key => $"{Service}:{Id}";
 

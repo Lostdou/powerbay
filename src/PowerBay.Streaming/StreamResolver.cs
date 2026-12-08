@@ -63,7 +63,7 @@ public sealed class StreamResolver(YtDlp ytdlp)
     private async Task<string?> FindVideo(RemoteTrack t, CancellationToken ct)
     {
         // 1.º "artista título" (suele traer el canal "Artista - Topic"); 2.º con "topic" por si el primero no tiene versión oficial.
-        foreach (var q in new[] { $"{t.Artist} {t.Title}", $"{t.Artist} {t.Title} topic" })
+        foreach (var q in new[] { $"{t.PrimaryArtist} {t.Title}", $"{t.PrimaryArtist} {t.Title} topic" })
         {
             var found = await ytdlp.SearchAsync(q, 10, ct);
             if (StreamMatcher.Best(t, found) is { } best) return best.Id;

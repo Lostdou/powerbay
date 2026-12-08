@@ -102,3 +102,19 @@ y `OnlineService` en la app (botón «En línea» de la búsqueda = YouTube dire
 Límites conocidos: la coincidencia es heurística (puede caer una versión distinta; se guarda el video elegido por pista); el audio es el de YouTube (Opus/AAC ~128-160 kbps),
 no el lossless de Tidal; yt-dlp se rompe cuando YouTube cambia y hay que actualizarlo; las pistas en línea no se guardan en la cola restaurada; la API de Spotify en modo
 desarrollo (feb 2026) pide Premium, 5 usuarios, y `/playlists/{id}/items` solo para listas propias o colaborativas; Tidal v2 (openapi.tidal.com/v2, OAuth PKCE en login.tidal.com) sin verificar contra la doc oficial.
+
+## Cuentas de Spotify y TIDAL en la app (Menú ▸ Cuentas)
+
+Sin sesión se ven los campos de credenciales; con sesión solo «Cerrar sesión» (al cerrarla vuelven los campos). Las credenciales se **validan antes de ocultarse**.
+
+| | Spotify | TIDAL |
+|---|---|---|
+| Campos | Client ID + Client Secret | Client ID (PKCE, sin secret) |
+| Validación | `client_credentials` contra `accounts.spotify.com/api/token` (rechaza ID/secret malos) y luego Authorization Code con el secret en cabecera Basic | Authorization Code + PKCE (`login.tidal.com/authorize`, `auth.tidal.com/v1/oauth2/token`) |
+| Redirect URI (registrar en el portal) | `http://127.0.0.1:53682/callback` | `http://127.0.0.1:53683/callback` |
+| Scopes | `playlist-read-private playlist-read-collaborative user-library-read` | `user.read collection.read playlists.read search.read` |
+| Datos | `/search` (máx. 10 por pedido en modo desarrollo), `/me/playlists`, `/me/tracks`, `/playlists/{id}/items` (solo listas propias o colaborativas) | JSON:API en `openapi.tidal.com/v2`: `/searchResults/{q}/relationships/tracks`, `/playlists?filter[owners.id]=me`, `/userCollectionTracks/me/relationships/items`, `/tracks?filter[id]=…&include=artists,albums` |
+
+Secretos: client secret y refresh tokens se guardan en la tabla `settings` cifrados con DPAPI (usuario de Windows); el Client ID va en claro. El login usa un receptor de redirect propio en 127.0.0.1 (socket, sin permisos de URL).
+Uso: con una cuenta conectada, «En línea» busca en ella (metadatos oficiales) y las listas aparecen en Menú ▸ Spotify / TIDAL; cada pista se resuelve con yt-dlp y suena con el DSP. Sin cuentas, «En línea» busca directo en YouTube.
+Límites conocidos: las pistas de TIDAL no traen carátula todavía; Spotify en modo desarrollo exige Premium al dueño de la app y 5 usuarios.
