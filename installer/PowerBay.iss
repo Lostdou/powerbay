@@ -163,7 +163,7 @@ begin
       for I := 0 to Lines.Count - 1 do
       begin
         L := Trim(Lines[I]);
-        if (Length(L) > 76) and (Copy(L, Length(L) - 11, 12) = '  yt-dlp.exe') then
+        if (Length(L) >= 76) and (Copy(L, Length(L) - 11, 12) = '  yt-dlp.exe') then
         begin
           Hash := Copy(L, 1, 64);
           Break;
