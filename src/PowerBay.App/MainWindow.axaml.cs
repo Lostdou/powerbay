@@ -68,11 +68,11 @@ public partial class MainWindow : Window
     private void BuildMenus()
     {
         var tracks = new ContextMenu();
-        var next = new MenuItem { Header = "Reproducir a continuación" };
-        var enq = new MenuItem { Header = "Agregar a la cola" };
-        var toList = new MenuItem { Header = "Agregar a lista" };
-        var fromList = new MenuItem { Header = "Quitar de esta lista" };
-        var tags = new MenuItem { Header = "Editar etiquetas…" };
+        var next = new MenuItem { Header = Loc.T("Reproducir a continuación") };
+        var enq = new MenuItem { Header = Loc.T("Agregar a la cola") };
+        var toList = new MenuItem { Header = Loc.T("Agregar a lista") };
+        var fromList = new MenuItem { Header = Loc.T("Quitar de esta lista") };
+        var tags = new MenuItem { Header = Loc.T("Editar etiquetas…") };
         IEnumerable<TrackItem> Sel() => TrackList.SelectedItems?.OfType<TrackItem>().ToList() ?? [];
         next.Click += (_, _) => Vm.PlayNextTracks(Sel());
         enq.Click += (_, _) => Vm.EnqueueTracks(Sel());
@@ -91,14 +91,14 @@ public partial class MainWindow : Window
                 toList.Items.Add(mi);
             }
             if (toList.Items.Count > 0) toList.Items.Add(new Separator());
-            var nw = new MenuItem { Header = "Lista nueva con estas pistas" };
-            nw.Click += (_, _) => { var n = $"Lista {DateTime.Now:yyyy-MM-dd HH:mm}"; Vm.AddToPlaylist(Vm.CreatePlaylistNamed(n), Sel()); };
+            var nw = new MenuItem { Header = Loc.T("Lista nueva con estas pistas") };
+            nw.Click += (_, _) => { var n = Loc.F("Lista {0:yyyy-MM-dd HH:mm}", DateTime.Now); Vm.AddToPlaylist(Vm.CreatePlaylistNamed(n), Sel()); };
             toList.Items.Add(nw);
         };
         TrackList.ContextMenu = tracks;
 
         var q = new ContextMenu();
-        var up = new MenuItem { Header = "Subir" }; var down = new MenuItem { Header = "Bajar" }; var rm = new MenuItem { Header = "Quitar de la cola" };
+        var up = new MenuItem { Header = Loc.T("Subir") }; var down = new MenuItem { Header = Loc.T("Bajar") }; var rm = new MenuItem { Header = Loc.T("Quitar de la cola") };
         up.Click += (_, _) => { var i = QueueList.SelectedIndex; if (i > 0) { Vm.MoveInQueue(i, -1); QueueList.SelectedIndex = i - 1; } };
         down.Click += (_, _) => { var i = QueueList.SelectedIndex; if (i >= 0 && i < Vm.Queue.Count - 1) { Vm.MoveInQueue(i, 1); QueueList.SelectedIndex = i + 1; } };
         rm.Click += (_, _) => { if (QueueList.SelectedIndex >= 0) Vm.RemoveFromQueue(QueueList.SelectedIndex); };
@@ -106,7 +106,7 @@ public partial class MainWindow : Window
         QueueList.ContextMenu = q;
 
         var g = new ContextMenu();
-        var del = new MenuItem { Header = "Eliminar lista" };
+        var del = new MenuItem { Header = Loc.T("Eliminar lista") };
         del.Click += (_, _) => { if (GroupList.SelectedItem is GroupRow r) Vm.DeletePlaylist(r); };
         g.Items.Add(del);
         g.Opening += (_, e) => { if (!Vm.ShowPlaylistTools) e.Cancel = true; };
@@ -118,10 +118,10 @@ public partial class MainWindow : Window
     {
         var f = new MenuFlyout();
         void Add(string text, int min) { var mi = new MenuItem { Header = text }; mi.Click += (_, _) => Vm.SetSleep(min); f.Items.Add(mi); }
-        foreach (var m in new[] { 5, 10, 15, 30, 45, 60, 90 }) Add($"{m} minutos", m);
-        Add("Al terminar esta pista", 0);
+        foreach (var m in new[] { 5, 10, 15, 30, 45, 60, 90 }) Add(Loc.F("{0} minutos", m), m);
+        Add(Loc.T("Al terminar esta pista"), 0);
         f.Items.Add(new Separator());
-        Add("Desactivar", -1);
+        Add(Loc.T("Desactivar"), -1);
         SleepButton.Flyout = f;
     }
 
@@ -171,7 +171,7 @@ public partial class MainWindow : Window
 
     private async void OnAddFolder(object? sender, RoutedEventArgs e)
     {
-        var r = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Elegí una carpeta con música", AllowMultiple = false });
+        var r = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = Loc.T("Elegí una carpeta con música"), AllowMultiple = false });
         if (r.Count > 0 && r[0].TryGetLocalPath() is { } p) await Vm.ScanAsync(p);
     }
 }

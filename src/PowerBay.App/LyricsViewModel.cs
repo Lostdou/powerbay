@@ -21,7 +21,7 @@ public sealed partial class LyricsViewModel(PlaylistStore store) : ObservableObj
     public ObservableCollection<BookmarkItem> Bookmarks { get; } = [];
     [ObservableProperty] private int _currentIndex = -1;
     [ObservableProperty] private string _plain = "";
-    [ObservableProperty] private string _info = "Sin pista";
+    [ObservableProperty] private string _info = Loc.T("Sin pista");
 
     public bool HasSynced => Lines.Count > 0;
 
@@ -31,14 +31,14 @@ public sealed partial class LyricsViewModel(PlaylistStore store) : ObservableObj
         _trackId = t?.Id;
         Lines.Clear(); Plain = ""; CurrentIndex = -1; _synced = [];
         RefreshBookmarks();
-        if (t is null) { Info = "Sin pista"; return; }
-        Info = "Buscando letra…";
+        if (t is null) { Info = Loc.T("Sin pista"); return; }
+        Info = Loc.T("Buscando letra…");
         var (synced, plain) = await Task.Run(() => Lyrics.Load(t.Path));
         if (gen != _gen) return;
         _synced = synced;
         foreach (var l in synced) Lines.Add(new(l.Text, l.Time));
         Plain = plain ?? "";
-        Info = synced.Count > 0 ? "Letra sincronizada" : plain is not null ? "Letra (sin sincronizar)" : "Sin letra. Podés poner un archivo .lrc con el mismo nombre junto a la pista.";
+        Info = Loc.T(synced.Count > 0 ? "Letra sincronizada" : plain is not null ? "Letra (sin sincronizar)" : "Sin letra. Podés poner un archivo .lrc con el mismo nombre junto a la pista.");
         OnPropertyChanged(nameof(HasSynced));
     }
 

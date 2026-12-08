@@ -177,6 +177,12 @@
             <ComboBox ItemsSource="{Binding Themes}" SelectedItem="{Binding Theme}" MinWidth="200" />
             <TextBlock Text="Color de acento" FontWeight="Bold" />
             <ComboBox ItemsSource="{Binding Accents}" SelectedItem="{Binding Accent}" MinWidth="200" />
+            <TextBlock Text="Idioma" FontWeight="Bold" />
+            <ComboBox ItemsSource="{Binding LanguageNames}" SelectedItem="{Binding Language}" MinWidth="200" />
+            <StackPanel Orientation="Horizontal" Spacing="12" IsVisible="{Binding NeedsRestart}">
+              <TextBlock Text="El idioma se aplica al reiniciar PowerBay." Foreground="{DynamicResource PowerBayMuted}" FontSize="12" VerticalAlignment="Center" />
+              <Button Classes="pill text" Content="Reiniciar ahora" Command="{Binding RestartCommand}" />
+            </StackPanel>
             <ToggleSwitch Content="Icono en la bandeja del sistema" IsChecked="{Binding TrayIcon}" />
             <ToggleSwitch Content="Cerrar la ventana deja la música sonando en la bandeja" IsChecked="{Binding CloseToTray}" />
           </StackPanel>

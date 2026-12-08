@@ -20,7 +20,7 @@ public sealed class OnlineService : IStreamSource
     public OnlineService(Func<string?> configuredYtDlpPath) => _ytdlpPath = configuredYtDlpPath;
 
     private YtDlp Tool => _yt ??= new YtDlp(YtDlp.Find(_ytdlpPath()) ?? throw new YtDlpException(
-        "No encontré yt-dlp. Ponelo en la carpeta «tools» junto a PowerBay.exe (o en el PATH) y volvé a intentar."));
+        Loc.T("No encontré yt-dlp. Ponelo en la carpeta «tools» junto a PowerBay.exe (o en el PATH) y volvé a intentar.")));
     public StreamResolver Resolver => _resolver ??= new StreamResolver(Tool);
 
     /// <summary>¿Hay yt-dlp para las búsquedas y reproducciones en línea?</summary>
@@ -37,7 +37,7 @@ public sealed class OnlineService : IStreamSource
     }
 
     public async Task EnsureAsync(string path) =>
-        await Resolver.ResolveAsync(Lookup(path) ?? throw new YtDlpException("pista en línea desconocida"));
+        await Resolver.ResolveAsync(Lookup(path) ?? throw new YtDlpException(Loc.T("pista en línea desconocida")));
 
     private RemoteTrack? Lookup(string path) =>
         RemoteTrack.ParseUri(path) is var (svc, id) && _known.TryGetValue($"{svc}:{id}", out var t) ? t : null;

@@ -67,8 +67,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public ObservableCollection<NavItem> Nav { get; } =
     [
-        new(Section.Songs, "Canciones"), new(Section.Albums, "Álbumes"), new(Section.Artists, "Artistas"),
-        new(Section.Genres, "Géneros"), new(Section.Years, "Años"), new(Section.Composers, "Compositores"), new(Section.Folders, "Carpetas"), new(Section.Playlists, "Listas"), new(Section.Lyrics, "Letras y marcadores"), new(Section.Sound, "Sonido"), new(Section.Visualizer, "Visualizador"), new(Section.Appearance, "Apariencia"), new(Section.Accounts, "Cuentas"), new(Section.Spotify, "Spotify"), new(Section.Tidal, "TIDAL"), new(Section.MostPlayed, "Más reproducidas"), new(Section.TopRated, "Mejor valoradas"),
+        new(Section.Songs, Loc.T("Canciones")), new(Section.Albums, Loc.T("Álbumes")), new(Section.Artists, Loc.T("Artistas")),
+        new(Section.Genres, Loc.T("Géneros")), new(Section.Years, Loc.T("Años")), new(Section.Composers, Loc.T("Compositores")), new(Section.Folders, Loc.T("Carpetas")), new(Section.Playlists, Loc.T("Listas")), new(Section.Lyrics, Loc.T("Letras y marcadores")), new(Section.Sound, Loc.T("Sonido")), new(Section.Visualizer, Loc.T("Visualizador")), new(Section.Appearance, Loc.T("Apariencia")), new(Section.Accounts, Loc.T("Cuentas")), new(Section.Spotify, "Spotify"), new(Section.Tidal, "TIDAL"), new(Section.MostPlayed, Loc.T("Más reproducidas")), new(Section.TopRated, Loc.T("Mejor valoradas")),
     ];
     private NavItem N(Section s) => Nav.First(n => n.Section == s);
     private IReadOnlyList<Category>? _cats;
@@ -91,7 +91,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public ObservableCollection<TrackItem> Queue { get; } = [];
 
     [ObservableProperty] private NavItem? _selectedNav;
-    [ObservableProperty] private string _header = "Canciones";
+    [ObservableProperty] private string _header = Loc.T("Canciones");
     [ObservableProperty] private bool _showGroups;
     [ObservableProperty] private bool _canGoBack;
     [ObservableProperty] private string _searchText = "";
@@ -132,7 +132,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public AccountsViewModel Accounts { get; }
     public VisualizerViewModel Visual { get; }
 
-    [ObservableProperty] private string _nowTitle = "Nada en reproducción";
+    [ObservableProperty] private string _nowTitle = Loc.T("Nada en reproducción");
     [ObservableProperty] private string _nowArtist = "";
     [ObservableProperty] private string _nowFormat = "";
     // Me gusta = 5, no me gusta = 1, sin valorar = 0 (misma escala 0..5 de la biblioteca).
@@ -236,9 +236,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _pc.Queue.Repeat = Repeat; _pc.Queue.Shuffle = Shuffle;
             _pc.TrackChanged += OnTrackChanged;
             _pc.StateChanged += () => IsPlaying = _pc.IsPlaying;
-            _pc.TrackFailed += (t, m) => Status = $"No se pudo abrir «{t.Title}»: {m}";
+            _pc.TrackFailed += (t, m) => Status = Loc.F("No se pudo abrir «{0}»: {1}", t.Title, m);
         }
-        catch (Exception ex) { Status = "Sin salida de audio: " + ex.Message; }
+        catch (Exception ex) { Status = Loc.T("Sin salida de audio: ") + ex.Message; }
 
         Visual = new VisualizerViewModel(_player);
         Appearance = new AppearanceViewModel(_settings);
@@ -264,7 +264,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _pc.Restore(rows, cur, Shuffle, Repeat, TimeSpan.FromMilliseconds(q.PositionMs));
             RefreshQueue();
         }
-        catch (Exception ex) { Status = "No se pudo restaurar la cola: " + ex.Message; }
+        catch (Exception ex) { Status = Loc.T("No se pudo restaurar la cola: ") + ex.Message; }
     }
 
     public void SaveState()
@@ -300,14 +300,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void GoHome()
     {
         ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowAccounts = ShowMenu = false;
-        ShowHome = true; Tab = 0; Header = "Biblioteca"; CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#6E7FD8";
+        ShowHome = true; Tab = 0; Header = Loc.T("Biblioteca"); CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#6E7FD8";
     }
 
     [RelayCommand]
     private void GoMenu()
     {
         ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowAccounts = ShowHome = false;
-        ShowMenu = true; Tab = 3; Header = "Menú"; CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#9A7FD8";
+        ShowMenu = true; Tab = 3; Header = Loc.T("Menú"); CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#9A7FD8";
     }
 
     /// <summary>La pestaña Buscar lleva a Canciones; la ventana pone el foco en el cuadro de búsqueda.</summary>
@@ -371,7 +371,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var svc = ServiceOf(s)!;
         if (!svc.SignedIn) { SelectedNav = N(Section.Accounts); return; }   // sin cuenta no hay nada que listar: lleva a conectarla
-        Groups.Clear(); _remoteLists = []; ShowGroups = true; IsEmpty = false; Status = $"Cargando tus listas de {svc.Name}…";
+        Groups.Clear(); _remoteLists = []; ShowGroups = true; IsEmpty = false; Status = Loc.F("Cargando tus listas de {0}…", svc.Name);
         try
         {
             var lists = await svc.ListsAsync();
@@ -389,13 +389,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (ServiceOf(s) is not { } svc || g.Id < 0 || g.Id >= _remoteLists.Count) return;
         var list = _remoteLists[(int)g.Id];
         Header = list.Name; CanGoBack = true; ShowPlaylistTools = false;
-        Status = $"Cargando «{list.Name}»…";
+        Status = Loc.F("Cargando «{0}»…", list.Name);
         try
         {
             var tracks = await svc.ListTracksAsync(list.Id);
             if (_groupSection != s || Header != list.Name) return;
             ShowTracks(tracks.Select(Online.Register).ToList());
-            Status = tracks.Count == 0 ? "La lista no tiene pistas que se puedan leer." : "";
+            Status = tracks.Count == 0 ? Loc.T("La lista no tiene pistas que se puedan leer.") : "";
             _groupSection = s;
         }
         catch (Exception ex) { Status = ex.Message; }
@@ -430,7 +430,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSearchTextChanged(string value)
     {
         if (string.IsNullOrWhiteSpace(value)) { if (SelectedNav is { } n) LoadSection(n.Section); return; }
-        Header = $"Resultados para «{value.Trim()}»";
+        Header = Loc.F("Resultados para «{0}»", value.Trim());
         CanGoBack = false;
         ShowTracks(_repo.Search(value.Trim()));
     }
@@ -441,8 +441,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var q = SearchText.Trim();
         if (q.Length == 0) return;
-        if (!Online.Available) { Status = "Para buscar en línea hace falta yt-dlp: ponelo en la carpeta «tools» junto a PowerBay.exe."; return; }
-        Status = $"Buscando «{q}» en línea…";
+        if (!Online.Available) { Status = Loc.T("Para buscar en línea hace falta yt-dlp: ponelo en la carpeta «tools» junto a PowerBay.exe."); return; }
+        Status = Loc.F("Buscando «{0}» en línea…", q);
         try
         {
             // Con Spotify/TIDAL conectados salen sus metadatos oficiales (el audio se busca después con yt-dlp); si no, se busca directo en YouTube.
@@ -462,11 +462,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 if (rows.Count == 0 && found.FirstOrDefault(f => f.Error is not null).Error is { } err) throw new InvalidOperationException(err);
             }
             if (SearchText.Trim() != q) return;   // el usuario siguió escribiendo
-            Header = $"En línea: «{q}»"; CanGoBack = false;
+            Header = Loc.F("En línea: «{0}»", q); CanGoBack = false;
             ShowTracks(rows);
-            Status = rows.Count == 0 ? "Sin resultados en línea." : "";
+            Status = rows.Count == 0 ? Loc.T("Sin resultados en línea.") : "";
         }
-        catch (Exception ex) { Status = "Búsqueda en línea: " + ex.Message; }
+        catch (Exception ex) { Status = Loc.T("Búsqueda en línea: ") + ex.Message; }
     }
 
     private void ShowTracks(IReadOnlyList<TrackRow> rows)
@@ -489,7 +489,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     public long CreatePlaylistNamed(string name) => _playlists.Create(name);
-    public void AddToPlaylist(long playlistId, IEnumerable<TrackItem> items) { _playlists.Add(playlistId, items.Select(i => i.Row.Id).Where(id => id > 0)); Status = "Agregado a la lista"; }   // las pistas en línea (id 0) no están en la biblioteca
+    public void AddToPlaylist(long playlistId, IEnumerable<TrackItem> items) { _playlists.Add(playlistId, items.Select(i => i.Row.Id).Where(id => id > 0)); Status = Loc.T("Agregado a la lista"); }   // las pistas en línea (id 0) no están en la biblioteca
     public void RemoveFromPlaylist(TrackItem t)
     {
         if (_openPlaylist is not { } id) return;
@@ -520,11 +520,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             // Los avances llegan encolados en el hilo de UI y pueden demorarse más que el fin del escaneo: se descartan si ya terminó.
-            var prog = new UiProgress(p => { if (Scanning) Status = $"Escaneando… {p.Processed}/{p.Total}"; });
+            var prog = new UiProgress(p => { if (Scanning) Status = Loc.F("Escaneando… {0}/{1}", p.Processed, p.Total); });
             var r = await _scanner.ScanAsync(folder, prog);
-            msg = $"Listo: {r.Added} nuevas, {r.Updated} actualizadas, {r.Removed} quitadas ({r.Elapsed.TotalSeconds:F1} s)";
+            msg = Loc.F("Listo: {0} nuevas, {1} actualizadas, {2} quitadas ({3:F1} s)", r.Added, r.Updated, r.Removed, r.Elapsed.TotalSeconds);
         }
-        catch (Exception ex) { msg = "Error al escanear: " + ex.Message; }
+        catch (Exception ex) { msg = Loc.T("Error al escanear: ") + ex.Message; }
         Scanning = false;
         Status = msg;
         if (SelectedNav is { } n) LoadSection(n.Section);
@@ -615,7 +615,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (_sleepAtEnd && t is not null && _lastDur > 1 && _lastDur - _lastPos < 2500) { Pause(); SetSleep(-1); }
         _nowId = t?.Id ?? 0;
         NowRating = t is null ? 0 : RatingOf(t);
-        NowTitle = t?.Title ?? "Nada en reproducción";
+        NowTitle = t?.Title ?? Loc.T("Nada en reproducción");
         NowArtist = t is null ? "" : string.Join(" - ", new[] { t.Artist, t.Album }.Where(s => !string.IsNullOrEmpty(s)));
         NowFormat = t is null ? "" : string.Join("  ", new[] { t.SampleRate > 0 ? $"{t.SampleRate / 1000.0:0.#} KHZ" : null, t.BitrateKbps is { } k ? $"{k} KBPS" : null, t.Codec.ToUpperInvariant() }.Where(x => x is not null));
         IsPlaying = _pc?.IsPlaying ?? false;

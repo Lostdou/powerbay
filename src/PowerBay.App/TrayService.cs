@@ -23,13 +23,13 @@ public sealed class TrayService
             IsVisible = vm.Appearance.TrayIcon,
             Menu = new NativeMenu
             {
-                Item("Mostrar", Show),
+                Item(Loc.T("Mostrar"), Show),
                 new NativeMenuItemSeparator(),
-                Item("Reproducir / pausa", () => vm.PlayPauseCommand.Execute(null)),
-                Item("Anterior", () => vm.PreviousCommand.Execute(null)),
-                Item("Siguiente", () => vm.NextCommand.Execute(null)),
+                Item(Loc.T("Reproducir / pausa"), () => vm.PlayPauseCommand.Execute(null)),
+                Item(Loc.T("Anterior"), () => vm.PreviousCommand.Execute(null)),
+                Item(Loc.T("Siguiente"), () => vm.NextCommand.Execute(null)),
                 new NativeMenuItemSeparator(),
-                Item("Salir", () => { Exiting = true; desktop.Shutdown(); }),
+                Item(Loc.T("Salir"), () => { Exiting = true; desktop.Shutdown(); }),
             },
         };
         _icon.Clicked += (_, _) => Show();

@@ -1,5 +1,7 @@
 <div align="center">
 
+**Español** | [English](README.en.md) | [Português](README.pt.md)
+
 <img src="docs/media/banner.png" alt="PowerBay" width="720">
 
 **Un reproductor de música para Windows con motor de audio propio: ecualizador de 10 bandas, salida hi-res, visualizador MilkDrop y tu biblioteca local primero. Spotify y TIDAL aportan los metadatos.**
@@ -16,13 +18,13 @@
 
 ## Inicio rápido
 
-Necesitás Windows 10 (1809) o posterior. La build ya trae el runtime de .NET: no hay que instalar nada más.
+Necesitás Windows 10 (1809) o posterior de 64 bits y conexión a internet durante la instalación.
 
-1. Abrí la carpeta `PowerBay-x64` (o `PowerBay-x86` en un equipo de 32 bits) y ejecutá `PowerBay.exe`.
+1. Bajá `PowerBay-<versión>-x64-setup.exe` de [Releases](https://github.com/matiasdante/powerbay/releases) y ejecutalo. El instalador descarga lo que falta (librerías de audio, runtime de .NET 10 y de C++, y `yt-dlp`) y no pide administrador.
 2. Tocá **Menú → Agregar carpeta de música** y elegí tu carpeta. El escaneo corre en segundo plano.
 3. Doble clic en una canción de **Canciones**. Con la pestaña **Sonido** ajustás el ecualizador mientras suena.
 
-Para reproducir música en línea hace falta `yt-dlp` (ver [Configuración](#configuración)). Sin él, la biblioteca local funciona igual y una pista en línea falla sola, sin cerrar la app.
+La música en línea usa `yt-dlp`, que el instalador deja en `tools\` (ver [Configuración](#configuración)). Sin él, la biblioteca local funciona igual y una pista en línea falla sola, sin cerrar la app.
 
 ## Showcase
 
@@ -43,6 +45,7 @@ Para reproducir música en línea hace falta `yt-dlp` (ver [Configuración](#con
 - **Visualizador.** projectM con presets MilkDrop, o el espectro dibujado a mano.
 - **Letras y marcadores.** Letras LRC sincronizadas y marcadores dentro de la pista.
 - **En línea.** Búsqueda y listas de Spotify y TIDAL con metadatos oficiales. El audio se resuelve aparte y pasa por el mismo motor y el mismo ecualizador.
+- **Tres idiomas.** Español, English y Português, desde **Menú → Apariencia → Idioma** (se aplica al reiniciar).
 - **Windows de verdad.** Teclas multimedia, SMTC, bandeja y temas Oscuro, AMOLED y Claro con acentos.
 
 ## Cómo funciona

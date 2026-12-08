@@ -29,7 +29,7 @@ public sealed partial class VisualizerViewModel : ObservableObject
     public void SetViz(VizHandle? v, string? error)
     {
         _viz = v;
-        VizInfo = v is null ? (error ?? "") : v.PresetCount == 0 ? "Sin presets: copiá archivos .milk a la carpeta presets" : "";
+        VizInfo = v is null ? (error ?? "") : v.PresetCount == 0 ? Loc.T("Sin presets: copiá archivos .milk a la carpeta presets") : "";
         if (v is not null) ApplyOptions();
     }
 

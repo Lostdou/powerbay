@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using PowerBay.Library;
 
 namespace PowerBay.App;
@@ -14,6 +15,10 @@ public sealed partial class AppearanceViewModel : ObservableObject
     [ObservableProperty] private string _accent;
     [ObservableProperty] private bool _trayIcon;
     [ObservableProperty] private bool _closeToTray;
+    public IReadOnlyList<string> LanguageNames { get; } = [.. Loc.Languages.Select(l => l.Name)];
+    [ObservableProperty] private string _language = Loc.Languages.First(l => l.Code == Loc.Code).Name;
+    /// <summary>El idioma se aplica al iniciar: avisa cuando el elegido difiere del que está en uso.</summary>
+    public bool NeedsRestart => Loc.Languages.First(l => l.Name == Language).Code != Loc.Code;
 
     public AppearanceViewModel(SettingsStore s)
     {
@@ -23,6 +28,14 @@ public sealed partial class AppearanceViewModel : ObservableObject
         _trayIcon = s.GetBool("tray", true);
         _closeToTray = s.GetBool("closeToTray", false);
         ThemeService.Apply(_theme, _accent);
+    }
+
+    partial void OnLanguageChanged(string value) { Loc.Save(Loc.Languages.First(l => l.Name == value).Code); OnPropertyChanged(nameof(NeedsRestart)); }
+    [RelayCommand]
+    private static void Restart()
+    {
+        if (Environment.ProcessPath is { } exe) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = true });
+        (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.Shutdown();
     }
 
     partial void OnThemeChanged(string value) { _s.Set("theme", value); ThemeService.Apply(value, Accent); }

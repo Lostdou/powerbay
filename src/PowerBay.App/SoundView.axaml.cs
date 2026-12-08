@@ -17,8 +17,8 @@ public partial class SoundView : UserControl
         if (DataContext is not SoundViewModel vm || TopLevel.GetTopLevel(this) is not { } top) return;
         var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
         {
-            Title = "Elegí un ParametricEQ.txt de AutoEq", AllowMultiple = false,
-            FileTypeFilter = [new FilePickerFileType("Texto") { Patterns = ["*.txt"] }],
+            Title = Loc.T("Elegí un ParametricEQ.txt de AutoEq"), AllowMultiple = false,
+            FileTypeFilter = [new FilePickerFileType(Loc.T("Texto")) { Patterns = ["*.txt"] }],
         });
         if (files.Count > 0 && files[0].TryGetLocalPath() is { } p) vm.ImportAutoEq(p);
     }

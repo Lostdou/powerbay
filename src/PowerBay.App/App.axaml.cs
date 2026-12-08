@@ -6,7 +6,7 @@ namespace PowerBay.App;
 
 public sealed class App : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize() { Loc.Hook(); AvaloniaXamlLoader.Load(this); }
 
     private static async Task ScanThenPlay(MainViewModel vm, string folder, bool play)
     {

@@ -49,7 +49,7 @@ public sealed class SmtcService : IDisposable
     private void Refresh()
     {
         _s.PlaybackStatus = _vm.IsPlaying ? MediaPlaybackStatus.Playing
-            : _vm.NowTitle == "Nada en reproducción" ? MediaPlaybackStatus.Stopped : MediaPlaybackStatus.Paused;
+            : _vm.NowTitle == Loc.T("Nada en reproducción") ? MediaPlaybackStatus.Stopped : MediaPlaybackStatus.Paused;
         var u = _s.DisplayUpdater;
         u.Type = MediaPlaybackType.Music;
         u.MusicProperties.Title = _vm.NowTitle;

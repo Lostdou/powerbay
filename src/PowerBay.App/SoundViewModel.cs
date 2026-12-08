@@ -21,7 +21,7 @@ public sealed partial class BandVm(SoundViewModel owner, string label) : Observa
 
 public sealed record PresetItem(EqPreset Preset)
 {
-    public string Name => Preset.Source == "builtin" ? Preset.Name : $"{Preset.Name}  ·  {(Preset.Source == "autoeq" ? "AutoEq" : "mío")}";
+    public string Name => Preset.Source == "builtin" ? Preset.Name : $"{Preset.Name}  ·  {(Preset.Source == "autoeq" ? "AutoEq" : Loc.T("mío"))}";
 }
 
 /// <summary>Fila de la hoja de presets: encabezado de sección o preset (guardado o del catálogo AutoEq).</summary>
@@ -145,7 +145,7 @@ public sealed partial class SoundViewModel : ObservableObject
     [ObservableProperty] private PresetRow? _pickedRow;
     private string? _catalogName;   // preset de catálogo aplicado y aún sin guardar
 
-    public string CurrentName => Selected?.Preset.Name ?? _catalogName ?? "Ajuste personalizado";
+    public string CurrentName => Selected?.Preset.Name ?? _catalogName ?? Loc.T("Ajuste personalizado");
 
     [RelayCommand] private void OpenSheet() { RebuildSheet(); SheetOpen = true; }
     [RelayCommand] private void CloseSheet() => SheetOpen = false;
@@ -182,25 +182,25 @@ public sealed partial class SoundViewModel : ObservableObject
         {
             var p = it.Preset;
             if (!Match(p.Name) || !Src(p.Source) || !Kind(p.Kind)) continue;
-            var row = new PresetRow(p.Name, (p.Kind == "graphic" ? "Gráfico" : "Paramétrico") + (p.Source switch { "autoeq" => " · AutoEq importado", "user" => " · Mío", _ => "" }), false, IsCur(p), Thumb(p), p, null);
+            var row = new PresetRow(p.Name, (p.Kind == "graphic" ? Loc.T("Gráfico") : Loc.T("Paramétrico")) + (p.Source switch { "autoeq" => Loc.T(" · AutoEq importado"), "user" => Loc.T(" · Mío"), _ => "" }), false, IsCur(p), Thumb(p), p, null);
             (p.Source == "builtin" ? builtin : mine).Add(row);
         }
         var cat = new List<PresetRow>();
         var info = "";
         if (_catalog.Available && Src("autoeq") && Kind("parametric"))
         {
-            if (words.Length == 0) info = $"Escribí para buscar entre {CatalogSize:N0} auriculares de AutoEq.";
+            if (words.Length == 0) info = Loc.F("Escribí para buscar entre {0:N0} auriculares de AutoEq.", CatalogSize);
             else
             {
                 var found = _catalog.Search(SearchText);
-                foreach (var e in found) cat.Add(new PresetRow(e.Name, "Paramétrico · " + e.Source, false, _catalogName == e.Name && Selected is null, Thumb(e.ToPreset()), null, e));
-                info = found.Count == 0 ? "Sin resultados en AutoEq." : found.Count >= 60 ? "AutoEq: primeros 60; afiná la búsqueda." : "";
+                foreach (var e in found) cat.Add(new PresetRow(e.Name, Loc.T("Paramétrico") + " · " + e.Source, false, _catalogName == e.Name && Selected is null, Thumb(e.ToPreset()), null, e));
+                info = found.Count == 0 ? Loc.T("Sin resultados en AutoEq.") : found.Count >= 60 ? Loc.T("AutoEq: primeros 60; afiná la búsqueda.") : "";
             }
         }
         SearchInfo = info;
         Rows.Clear();
         void Section(string title, List<PresetRow> l) { if (l.Count == 0) return; Rows.Add(new PresetRow(title, "", true, false, null, null, null)); foreach (var r in l) Rows.Add(r); }
-        Section("Mis presets", mine); Section("Incluidos", builtin); Section("AutoEq", cat);
+        Section(Loc.T("Mis presets"), mine); Section(Loc.T("Incluidos"), builtin); Section("AutoEq", cat);
     }
 
     partial void OnPickedRowChanged(PresetRow? value)
@@ -221,7 +221,7 @@ public sealed partial class SoundViewModel : ObservableObject
         OnPropertyChanged(nameof(CanDelete)); OnPropertyChanged(nameof(CurrentName));
         PresetName = p.Name;   // listo para "Guardar preset"
         EqEnabled = true;
-        Message = $"Aplicado «{p.Name}» ({value.Source}). Guardalo con un nombre si querés conservarlo.";
+        Message = Loc.F("Aplicado «{0}» ({1}). Guardalo con un nombre si querés conservarlo.", p.Name, value.Source);
     }
 
     private void ReloadPresets(string? select = null)
@@ -263,7 +263,7 @@ public sealed partial class SoundViewModel : ObservableObject
         var sb = new StringBuilder();
         var i = 1;
         foreach (var b in bands)
-            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{i++,2}.  {(b.Type switch { "lowshelf" => "Shelf grave", "highshelf" => "Shelf agudo", _ => "Pico" }),-12} {b.Freq,7:0} Hz   {b.Gain,+6:0.0;-0.0} dB   Q {b.Q:0.00}"));
+            sb.AppendLine(string.Create(CultureInfo.InvariantCulture, $"{i++,2}.  {(b.Type switch { "lowshelf" => Loc.T("Shelf grave"), "highshelf" => Loc.T("Shelf agudo"), _ => Loc.T("Pico") }),-12} {b.Freq,7:0} Hz   {b.Gain,+6:0.0;-0.0} dB   Q {b.Q:0.00}"));
         return sb.ToString().TrimEnd();
     }
 
@@ -279,10 +279,10 @@ public sealed partial class SoundViewModel : ObservableObject
     private void SavePreset()
     {
         var name = PresetName.Trim();
-        if (name.Length == 0) { Message = "Escribí un nombre para el preset."; return; }
-        if (EqBuiltins.All.Any(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { Message = "Ese nombre es de un preset incluido; usá otro."; return; }
+        if (name.Length == 0) { Message = Loc.T("Escribí un nombre para el preset."); return; }
+        if (EqBuiltins.All.Any(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { Message = Loc.T("Ese nombre es de un preset incluido; usá otro."); return; }
         _store.Save(new EqPreset(0, name, "user", _kind, Preamp, _bands));
-        ReloadPresets(name); Message = $"Guardado «{name}».";
+        ReloadPresets(name); Message = Loc.F("Guardado «{0}».", name);
     }
 
     [RelayCommand]
@@ -290,7 +290,7 @@ public sealed partial class SoundViewModel : ObservableObject
     {
         if (Selected is not { Preset: { Source: not "builtin" } p }) return;
         _store.Delete(p.Id);
-        ReloadPresets("Plano"); ApplyPreset(Selected!.Preset); Message = $"Eliminado «{p.Name}».";
+        ReloadPresets("Plano"); ApplyPreset(Selected!.Preset); Message = Loc.F("Eliminado «{0}».", p.Name);
     }
 
     public void ImportAutoEq(string path)
@@ -298,12 +298,12 @@ public sealed partial class SoundViewModel : ObservableObject
         try
         {
             var p = AutoEq.Parse(Path.GetFileNameWithoutExtension(path).Replace(" ParametricEQ", ""), File.ReadAllText(path));
-            if (p is null) { Message = "El archivo no tiene filtros reconocibles (se espera un ParametricEQ.txt de AutoEq)."; return; }
+            if (p is null) { Message = Loc.T("El archivo no tiene filtros reconocibles (se espera un ParametricEQ.txt de AutoEq)."); return; }
             _store.Save(p);
             ReloadPresets(p.Name); ApplyPreset(Selected!.Preset);
-            Message = $"Importado «{p.Name}» con {p.Bands.Count} filtros.";
+            Message = Loc.F("Importado «{0}» con {1} filtros.", p.Name, p.Bands.Count);
         }
-        catch (Exception ex) { Message = "No se pudo importar: " + ex.Message; }
+        catch (Exception ex) { Message = Loc.T("No se pudo importar: ") + ex.Message; }
     }
 
     // ---- cambios de parámetros ----
@@ -380,12 +380,12 @@ public sealed partial class SoundViewModel : ObservableObject
     private void SaveReverb()
     {
         var name = RevName.Trim();
-        if (name.Length == 0 || RevBuiltins.Any(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { Message = "Poné un nombre propio para el preset de reverb."; return; }
+        if (name.Length == 0 || RevBuiltins.Any(b => b.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) { Message = Loc.T("Poné un nombre propio para el preset de reverb."); return; }
         var p = new ReverbPreset(name, RevDamp, RevFilter, RevFade, RevPreDelay, RevPreMix, RevSize, RevMix);
         var i = RevPresets.ToList().FindIndex(x => !x.BuiltIn && x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (i >= 0) RevPresets[i] = p; else RevPresets.Add(p);
         _loading = true; RevPreset = p; _loading = false;
-        Message = $"Guardado el reverb «{name}»."; Dirty();
+        Message = Loc.F("Guardado el reverb «{0}».", name); Dirty();
     }
 
     private void ApplyLimiter() { if (_loading) return; _dsp?.SetLimiter(LimiterEnabled, (float)Ceiling); Dirty(); }
@@ -404,14 +404,14 @@ public sealed partial class SoundViewModel : ObservableObject
     {
         if (_out is null) return;
         var s = _out.Output;
-        OutputInfo = s.SampleRate > 0 ? $"{s.SampleRate / 1000.0:0.###} kHz · {(s.Bits == 32 && !s.Exclusive ? "32 bit float" : $"{s.Bits} bit")} · {(s.Exclusive ? "WASAPI exclusivo" : "WASAPI compartido")}" : "";
+        OutputInfo = s.SampleRate > 0 ? $"{s.SampleRate / 1000.0:0.###} kHz · {(s.Bits == 32 && !s.Exclusive ? "32 bit float" : $"{s.Bits} bit")} · {(s.Exclusive ? Loc.T("WASAPI exclusivo") : Loc.T("WASAPI compartido"))}" : "";
     }
 
     private void LoadOutput()
     {
         if (_out is null) return;
         _loading = true;
-        Devices.Clear(); Devices.Add("Predeterminado de Windows");
+        Devices.Clear(); Devices.Add(Loc.T("Predeterminado de Windows"));
         foreach (var d in _out.Devices()) Devices.Add(d);
         var saved = _s.Get("out.device");
         DeviceIndex = saved is null ? 0 : Math.Max(0, Devices.IndexOf(saved));

@@ -48,7 +48,7 @@ public abstract partial class AccountViewModel : ObservableObject
 
     public bool ShowFields => !Connected && !Busy;
     public bool ShowSecret => NeedsSecret && ShowFields;
-    public string ConnectedText => $"Conectado como {User}";
+    public string ConnectedText => Loc.F("Conectado como {0}", User);
     partial void OnConnectedChanged(bool value) { OnPropertyChanged(nameof(ShowFields)); OnPropertyChanged(nameof(ShowSecret)); }
     partial void OnBusyChanged(bool value) { OnPropertyChanged(nameof(ShowFields)); OnPropertyChanged(nameof(ShowSecret)); }
     partial void OnUserChanged(string value) => OnPropertyChanged(nameof(ConnectedText));
@@ -73,13 +73,13 @@ public abstract partial class AccountViewModel : ObservableObject
         ClientId = id;
         if (id.Length == 0 || refresh is null || (NeedsSecret && secret.Length == 0)) return;
         Apply(id, secret, refresh);
-        Busy = true; Message = "Comprobando la sesión…";
+        Busy = true; Message = Loc.T("Comprobando la sesión…");
         try
         {
             User = await WhoAsync(CancellationToken.None);
             Connected = true; Message = ""; ClientId = "";
         }
-        catch (Exception ex) { ClearSession(); Message = ex.Message; }
+        catch (Exception ex) { ClearSession(); Message = Loc.T(ex.Message); }
         finally { Busy = false; }
     }
 
@@ -88,8 +88,8 @@ public abstract partial class AccountViewModel : ObservableObject
     {
         if (Busy) return;
         var id = ClientId.Trim(); var secret = ClientSecret.Trim();
-        if (id.Length == 0 || (NeedsSecret && secret.Length == 0)) { Message = NeedsSecret ? "Completá el Client ID y el Client Secret." : "Completá el Client ID."; return; }
-        Busy = true; Message = "Validando y abriendo el navegador… autorizá la app y volvé acá.";
+        if (id.Length == 0 || (NeedsSecret && secret.Length == 0)) { Message = Loc.T(NeedsSecret ? "Completá el Client ID y el Client Secret." : "Completá el Client ID."); return; }
+        Busy = true; Message = Loc.T("Validando y abriendo el navegador… autorizá la app y volvé acá.");
         _cts = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         try
         {
@@ -100,8 +100,8 @@ public abstract partial class AccountViewModel : ObservableObject
             User = who; Connected = true; Message = "";
             ClientId = ""; ClientSecret = "";
         }
-        catch (OperationCanceledException) { ClearSession(); Message = "Se canceló o venció el tiempo de espera."; }
-        catch (Exception ex) { ClearSession(); Message = ex.Message; }
+        catch (OperationCanceledException) { ClearSession(); Message = Loc.T("Se canceló o venció el tiempo de espera."); }
+        catch (Exception ex) { ClearSession(); Message = Loc.T(ex.Message); }
         finally { Busy = false; _cts?.Dispose(); _cts = null; }
     }
 
@@ -128,7 +128,7 @@ public sealed class SpotifyAccount : AccountViewModel
     public override bool NeedsSecret => true;
     public override string RedirectUri => SpotifyApi.RedirectUri;
     public override string PortalUrl => "https://developer.spotify.com/dashboard";
-    public override string Help => "Creá una app en el panel de Spotify, agregá este Redirect URI y pegá acá su Client ID y Client Secret.";
+    public override string Help => Loc.T("Creá una app en el panel de Spotify, agregá este Redirect URI y pegá acá su Client ID y Client Secret.");
     public override IMusicService Service => _api;
     protected override void Apply(string id, string secret, string? refresh) => _api.Configure(id, secret, refresh);
     protected override async Task<string> SignInAsync(Action<string> openBrowser, CancellationToken ct)
@@ -153,7 +153,7 @@ public sealed class TidalAccount : AccountViewModel
     public override bool NeedsSecret => false;   // TIDAL usa PKCE: el Client ID alcanza
     public override string RedirectUri => TidalApi.RedirectUri;
     public override string PortalUrl => "https://developer.tidal.com/dashboard";
-    public override string Help => "Creá una app en el panel de TIDAL, agregá este Redirect URI y pegá su Client ID. El login se hace en el navegador.";
+    public override string Help => Loc.T("Creá una app en el panel de TIDAL, agregá este Redirect URI y pegá su Client ID. El login se hace en el navegador.");
     public override IMusicService Service => _api;
     protected override void Apply(string id, string secret, string? refresh) => _api.Configure(id, refresh);
     protected override async Task<string> SignInAsync(Action<string> openBrowser, CancellationToken ct)
