@@ -16,7 +16,7 @@ add_library(powerbaycore_obj OBJECT src/decoder.cpp src/dsp.cpp src/player.cpp s
 target_include_directories(powerbaycore_obj PUBLIC include src)
 target_include_directories(powerbaycore_obj SYSTEM PUBLIC ${FFMPEG_INCLUDE_DIRS})
 target_link_directories(powerbaycore_obj PUBLIC ${FFMPEG_LIBRARY_DIRS})
-target_link_libraries(powerbaycore_obj PUBLIC ${FFMPEG_LIBRARIES} PkgConfig::SOXR libprojectM::projectM libprojectM::playlist GLEW::GLEW opengl32)
+target_link_libraries(powerbaycore_obj PUBLIC ${FFMPEG_LIBRARIES} PkgConfig::SOXR libprojectM::projectM libprojectM::playlist GLEW::GLEW opengl32 crypt32)
 target_compile_definitions(powerbaycore_obj PUBLIC
   POWERBAY_BUILDING
   POWERBAY_VER_MAJOR=${PROJECT_VERSION_MAJOR}

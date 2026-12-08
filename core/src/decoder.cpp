@@ -5,6 +5,14 @@
 #include <mutex>
 #include <vector>
 #include <soxr.h>
+#ifdef _WIN32
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#  include <wincrypt.h>
+#  include <cstdio>
+#endif
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -19,6 +27,49 @@ namespace powerbay {
 static std::mutex g_http_mu;
 static std::string g_http_headers;
 void Decoder::set_http_headers(const std::string& h) { std::lock_guard lk(g_http_mu); g_http_headers = h; }
+
+#ifdef _WIN32
+// OpenSSL no trae certificados raíz en Windows: se vuelcan los del almacén del sistema (ROOT y CA) a un PEM propio, una vez por semana.
+static std::string ca_bundle_path() {
+    static std::once_flag once; static std::string path;
+    std::call_once(once, [] {
+        wchar_t base[MAX_PATH] = {};
+        DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH);
+        if (n == 0 || n >= MAX_PATH) return;
+        std::wstring dir = std::wstring(base) + L"\\PowerBay"; CreateDirectoryW(dir.c_str(), nullptr);
+        std::wstring file = dir + L"\\cacert.pem";
+        WIN32_FILE_ATTRIBUTE_DATA fa{};
+        if (GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &fa)) {
+            FILETIME now; GetSystemTimeAsFileTime(&now);
+            ULARGE_INTEGER a, b; a.LowPart = now.dwLowDateTime; a.HighPart = now.dwHighDateTime; b.LowPart = fa.ftLastWriteTime.dwLowDateTime; b.HighPart = fa.ftLastWriteTime.dwHighDateTime;
+            const unsigned long long week = 7ull * 24 * 3600 * 10000000ull;
+            if (a.QuadPart > b.QuadPart && a.QuadPart - b.QuadPart < week && fa.nFileSizeLow > 1000) { char u[MAX_PATH * 3]; if (WideCharToMultiByte(CP_UTF8, 0, file.c_str(), -1, u, sizeof u, nullptr, nullptr)) path = u; return; }
+        }
+        std::wstring tmp = file + L".tmp";
+        FILE* f = nullptr;
+        if (_wfopen_s(&f, tmp.c_str(), L"wb") != 0 || !f) return;
+        int count = 0;
+        for (const wchar_t* store : {L"ROOT", L"CA"}) {
+            HCERTSTORE h = CertOpenSystemStoreW(0, store);
+            if (!h) continue;
+            for (PCCERT_CONTEXT c = CertEnumCertificatesInStore(h, nullptr); c; c = CertEnumCertificatesInStore(h, c)) {
+                DWORD len = 0;
+                if (!CryptBinaryToStringA(c->pbCertEncoded, c->cbCertEncoded, CRYPT_STRING_BASE64HEADER | CRYPT_STRING_NOCR, nullptr, &len)) continue;
+                std::string pem(len, '\0');
+                if (!CryptBinaryToStringA(c->pbCertEncoded, c->cbCertEncoded, CRYPT_STRING_BASE64HEADER | CRYPT_STRING_NOCR, pem.data(), &len)) continue;
+                pem.resize(len); fwrite(pem.data(), 1, pem.size(), f); ++count;
+            }
+            CertCloseStore(h, 0);
+        }
+        fclose(f);
+        if (count == 0 || !MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING)) { DeleteFileW(tmp.c_str()); return; }
+        char u[MAX_PATH * 3]; if (WideCharToMultiByte(CP_UTF8, 0, file.c_str(), -1, u, sizeof u, nullptr, nullptr)) path = u;
+    });
+    return path;
+}
+#else
+static std::string ca_bundle_path() { return {}; }
+#endif
 
 struct Decoder::Impl {
     AVFormatContext* fmt = nullptr;
@@ -136,6 +187,7 @@ std::unique_ptr<Decoder> Decoder::open(const char* utf8_path, std::string& err, 
     if (remote) {
         std::string h; { std::lock_guard lk(g_http_mu); h = g_http_headers; }
         if (!h.empty()) av_dict_set(&opts, "headers", h.c_str(), 0);
+        if (const std::string ca = ca_bundle_path(); !ca.empty()) av_dict_set(&opts, "ca_file", ca.c_str(), 0);
         av_dict_set(&opts, "reconnect", "1", 0);
         av_dict_set(&opts, "reconnect_streamed", "1", 0);
         av_dict_set(&opts, "reconnect_delay_max", "5", 0);
