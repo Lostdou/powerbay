@@ -4,7 +4,7 @@
 
 **Un reproductor de música para Windows con motor de audio propio: ecualizador de 10 bandas, salida hi-res, visualizador MilkDrop y tu biblioteca local primero. Spotify y TIDAL aportan los metadatos.**
 
-<img src="docs/media/player.png" alt="PowerBay reproduciendo un FLAC: portada, forma de onda como barra de búsqueda y calidad real del archivo" width="896">
+<img src="docs/media/showcase.gif" alt="Demostración: reproducís un FLAC, ajustás el ecualizador y abrís el visualizador" width="896">
 
 ![Windows x64 y x86](https://img.shields.io/badge/Windows-x64%20%7C%20x86-7c4dff?style=flat-square)
 ![.NET 10](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
