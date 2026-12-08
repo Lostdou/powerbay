@@ -60,6 +60,24 @@ Hacer S0 primero (barato, desbloquea las dudas). Después **Spotify por Connect 
 tope de 5 usuarios lo hace apto para uso personal. Tidal (S4–S5) depende de que el portal dé full-track a apps de terceros; si solo da previews, se
 limita a catálogo/playlists. Ninguno de los dos permitirá aplicar el DSP propio: ese es el límite estructural, no un pendiente.
 
+## Addendum: cómo reproducen otros clientes (investigado 2026-12-08)
+
+La afirmación "no hay PCM" vale solo para los caminos oficiales. Otros clientes obtienen PCM por vías no oficiales:
+
+| Repo | Cómo suena | ¿PCM propio (DSP posible)? | Vía |
+|---|---|---|---|
+| spotifast (Rust, egui) | librespot + salida cpal/rodio; EQ propio de 10 bandas, balance, mono, MilkDrop. Desde 0.15 ofrece también **Spotify Soloist** | librespot: sí. Soloist: solo en Linux (PipeWire) y macOS 14.2+; en Windows solo visualizadores, **sin EQ audible** | librespot = no oficial; Soloist = oficial |
+| spotifust (Rust, iced) | librespot embebido (sesión, descifrado AES-128, descarga de chunks) → PCM → rodio | sí | no oficial |
+| lumitide (Rust, ratatui) | API privada de Tidal con client ID sacado de la app de escritorio, descifra FLAC (AES-128-CTR, clave maestra "conocida") → symphonia → cpal | sí | no oficial, rompe cuando Tidal cambia la API |
+| ttydal (Python) | `tidalapi` (no oficial) → URL de stream a **mpv** | solo vía filtros de mpv | no oficial |
+| tidalt (Go) | API de Tidal → FLAC por ALSA `hw:` directo (bit-perfect) | sí (en Linux) | no oficial |
+| ratidal (Rust) | FLAC en fMP4 sobre DASH decodificado con rodio (solo leí el post del foro; no el repo) | sí | no oficial |
+
+Lo oficial relevante: **Spotify Soloist** (agosto 2026) es un cliente headless oficial, existe para Windows x86_64 (no 32 bits), reproduce por WASAPI en la salida predeterminada,
+caduca a los 90 días, exige una API key del dashboard y se controla por un WebSocket local (`--ws`). No expone audio.
+
+Las vías no oficiales usan protocolos reverso-ingenierizados y esquivan el DRM; violan los términos de ambos servicios y pueden costar la cuenta. No se construyen sin decisión explícita de los titulares.
+
 Fuentes: [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk), [cuotas de Spotify](https://developer.spotify.com/documentation/web-api/concepts/quota-modes),
 [criterios de acceso extendido](https://developer.spotify.com/blog/2025-04-15-updating-the-criteria-for-web-api-extended-access),
 [cambio de feb 2026 (TechCrunch)](https://techcrunch.com/2026/02/06/spotify-changes-developer-mode-api-to-require-premium-accounts-limits-test-users/),
