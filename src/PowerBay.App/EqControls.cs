@@ -137,15 +137,26 @@ public sealed class EqFader : Control
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e) { base.OnPointerWheelChanged(e); Value += e.Delta.Y > 0 ? 0.5 : -0.5; e.Handled = true; }
 }
 
+public enum KnobArc { None, FromMin, FromCenter }
+
 /// <summary>Perilla redonda con una muesca; se arrastra en vertical (o con la rueda). Doble clic: valor neutro.</summary>
 public sealed class Knob : Control
 {
     public static readonly StyledProperty<double> ValueProperty = AvaloniaProperty.Register<Knob, double>(nameof(Value), defaultBindingMode: BindingMode.TwoWay, coerce: (o, v) => ((Knob)o).Clamp(v));
     public static readonly StyledProperty<double> MinimumProperty = AvaloniaProperty.Register<Knob, double>(nameof(Minimum), -12);
     public static readonly StyledProperty<double> MaximumProperty = AvaloniaProperty.Register<Knob, double>(nameof(Maximum), 12);
+    public static readonly StyledProperty<KnobArc> ArcProperty = AvaloniaProperty.Register<Knob, KnobArc>(nameof(Arc), KnobArc.None);
+    public static readonly StyledProperty<Color?> ArcColorProperty = AvaloniaProperty.Register<Knob, Color?>(nameof(ArcColor));
+    public static readonly StyledProperty<bool> DimmedProperty = AvaloniaProperty.Register<Knob, bool>(nameof(Dimmed));
     private bool _drag; private double _y0, _v0;
 
-    static Knob() => AffectsRender<Knob>(ValueProperty, MinimumProperty, MaximumProperty);
+    static Knob() => AffectsRender<Knob>(ValueProperty, MinimumProperty, MaximumProperty, ArcProperty, ArcColorProperty, DimmedProperty);
+
+    /// <summary>Arco de valor alrededor de la perilla: desde el mínimo o desde el centro (None = sin arco).</summary>
+    public KnobArc Arc { get => GetValue(ArcProperty); set => SetValue(ArcProperty, value); }
+    /// <summary>Color fijo del arco; null = color por valor en dB (como los faders).</summary>
+    public Color? ArcColor { get => GetValue(ArcColorProperty); set => SetValue(ArcColorProperty, value); }
+    public bool Dimmed { get => GetValue(DimmedProperty); set => SetValue(DimmedProperty, value); }
 
     public double Value { get => GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
     public double Minimum { get => GetValue(MinimumProperty); set => SetValue(MinimumProperty, value); }
@@ -157,8 +168,10 @@ public sealed class Knob : Control
 
     public override void Render(DrawingContext ctx)
     {
-        var r = Math.Min(Bounds.Width, Bounds.Height) / 2 - 3;
+        var outer = Math.Min(Bounds.Width, Bounds.Height) / 2 - 3;
         var c = new Point(Bounds.Width / 2, Bounds.Height / 2);
+        var r = Arc == KnobArc.None ? outer : outer - 11;   // con arco, el disco se achica para dejarle el anillo
+        if (Arc != KnobArc.None) DrawArc(ctx, c, outer - 3);
         ctx.DrawEllipse(new SolidColorBrush(Color.FromRgb(0x22, 0x22, 0x22)), new Pen(_kbd ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x4A, 0x4A, 0x4A)), 3), c, r, r);
         // de -135° (mínimo, abajo a la izquierda) a +135° (máximo, abajo a la derecha) pasando por arriba
         var t = (Value - Minimum) / (Maximum - Minimum);
@@ -166,6 +179,34 @@ public sealed class Knob : Control
         var p0 = new Point(c.X + Math.Sin(a) * (r - 24), c.Y - Math.Cos(a) * (r - 24));
         var p1 = new Point(c.X + Math.Sin(a) * (r - 11), c.Y - Math.Cos(a) * (r - 11));
         ctx.DrawLine(new Pen(new SolidColorBrush(Color.FromRgb(0xD0, 0xD0, 0xD0)), 6, lineCap: PenLineCap.Round), p0, p1);
+    }
+
+    private static Point At(Point c, double radius, double deg) => new(c.X + Math.Sin(deg * Math.PI / 180) * radius, c.Y - Math.Cos(deg * Math.PI / 180) * radius);
+
+    private void DrawArc(DrawingContext ctx, Point c, double radius)
+    {
+        const double a0 = -135, a1 = 135;
+        void Stroke(double from, double to, IBrush brush, double th)
+        {
+            if (to - from < 0.5) return;
+            var g = new StreamGeometry();
+            using (var gc = g.Open())
+            {
+                gc.BeginFigure(At(c, radius, from), false);
+                gc.ArcTo(At(c, radius, to), new Size(radius, radius), 0, to - from > 180, SweepDirection.Clockwise);
+                gc.EndFigure(false);
+            }
+            ctx.DrawGeometry(null, new Pen(brush, th, lineCap: PenLineCap.Round), g);
+        }
+        Stroke(a0, a1, new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3A)), 5);   // carril
+        if (Dimmed) return;
+        var t = (Value - Minimum) / (Maximum - Minimum);
+        var a = a0 + (a1 - a0) * t;
+        var from = Arc == KnobArc.FromCenter ? 0 : a0;
+        var (lo, hi) = a < from ? (a, from) : (from, a);
+        var col = ArcColor ?? EqColor.For(Value);
+        Stroke(lo, hi, new SolidColorBrush(Color.FromArgb(0x40, col.R, col.G, col.B)), 11);   // brillo
+        Stroke(lo, hi, new SolidColorBrush(col), 5);
     }
 
     private bool _kbd;

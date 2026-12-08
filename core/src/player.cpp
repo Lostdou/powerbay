@@ -23,14 +23,32 @@ static void data_cb(ma_device* d, void* out, const void*, ma_uint32 frames) {
 void powerbay_player::render(float* o, uint32_t frames) {
     if (hold.load(std::memory_order_acquire) || !playing.load(std::memory_order_acquire)) {
         std::memset(o, 0, static_cast<size_t>(frames) * powerbay::kChannels * sizeof(float));
+        tempo_dirty = true;   // un seek/open/pausa invalida lo que el tempo tenia a medias
         return;
     }
-    const size_t n = ring.read(o, frames);
+    const float tr = tempo_ratio.load(std::memory_order_relaxed);
+    size_t n;
+    if (tr != 1.0f) {   // tempo: el consumo del ring (y con él la posición) sigue en tiempo de la pista
+        if (tempo_dirty) { tempo.reset(); tempo_dirty = false; }
+        tempo.set_ratio(tr);
+        n = tempo.pull(o, frames);
+        float chunk[1024 * 2];
+        while (n < frames) {
+            const size_t k = ring.read(chunk, 1024);
+            if (k == 0) break;
+            consumed_total.fetch_add(k, std::memory_order_release);
+            tempo.push(chunk, k);
+            n += tempo.pull(o + n * 2, frames - n);
+        }
+    } else {
+        tempo_dirty = true;   // ponytail: al volver a 1x se descartan <=60 ms que el tempo tenia en vuelo
+        n = ring.read(o, frames);
+        consumed_total.fetch_add(n, std::memory_order_release);
+    }
     if (n < frames) {
         std::memset(o + n * powerbay::kChannels, 0, (frames - n) * powerbay::kChannels * sizeof(float));
         if (n == 0 && eof.load(std::memory_order_acquire)) ended.store(true, std::memory_order_release);
     }
-    consumed_total.fetch_add(n, std::memory_order_release);
     dsp.process(o, n);
     uint64_t w = tap_w.load(std::memory_order_relaxed);
     for (size_t i = 0; i < n; ++i, ++w) {
@@ -142,7 +160,7 @@ void powerbay_player::render_device(void* out, uint32_t frames) {
         const uint32_t n = static_cast<uint32_t>(std::min<size_t>(frames - done, cap));
         render(scratch.data(), n);
         // Dither solo si la señal se modificó (DSP, volumen, remuestreo, ReplayGain); si no, salida exacta bit a bit.
-        const bool modified = dsp.active() || volume.load(std::memory_order_relaxed) != 1.0f || !exact_path.load(std::memory_order_relaxed);
+        const bool modified = dsp.active() || tempo_ratio.load(std::memory_order_relaxed) != 1.0f || volume.load(std::memory_order_relaxed) != 1.0f || !exact_path.load(std::memory_order_relaxed);
         convert_out(scratch.data(), bytes + static_cast<size_t>(done) * powerbay::kChannels * bps, n, f, ocfg.dither && modified, rng_state);
         done += n;
     }
@@ -223,6 +241,7 @@ opened:
     rate.store(static_cast<int>(dev->sampleRate));
     scratch.assign(static_cast<size_t>(16384) * powerbay::kChannels, 0.f);
     dsp.set_rate(static_cast<double>(dev->sampleRate));
+    tempo.set_rate(static_cast<double>(dev->sampleRate)); tempo_dirty = true;
     if (ma_device_start(dev.get()) != MA_SUCCESS) { uninit_device(); err = "no se pudo iniciar el dispositivo de salida"; return false; }
     return true;
 }
@@ -462,7 +481,7 @@ int powerbay_player::open(const char* utf8_path, int64_t start_ms, int64_t end_m
     stop_decode_thread();
     if (const int target = target_rate_for(nd->native_rate()); target != rate.load()) {   // seguir la tasa del archivo
         if (dev) { std::string e2; if (!init_device(target, e2)) err = e2; else if (!e2.empty()) err = e2; }
-        else { rate.store(target); dsp.set_rate(target); }
+        else { rate.store(target); dsp.set_rate(target); tempo.set_rate(target); tempo_dirty = true; }
         nd = powerbay::Decoder::open(utf8_path, err, start_ms, end_ms, rate.load());
         if (!nd) return POWERBAY_E_OPEN;
     }
@@ -644,6 +663,31 @@ int powerbay_set_limiter(powerbay_player* p, int enabled, float ceiling_db) {
     std::lock_guard lk(p->pmu);
     p->params.limiter_on = enabled != 0; p->params.ceiling_db = ceiling_db;
     p->dsp.set(p->params);
+    return POWERBAY_OK;
+}
+int powerbay_set_space(powerbay_player* p, float balance, float expand, int mono) {
+    if (!p || !(balance >= -1.f && balance <= 1.f) || !(expand >= 0.f && expand <= 1.f)) return POWERBAY_E_ARG;
+    std::lock_guard lk(p->pmu);
+    p->params.balance = balance; p->params.expand = expand; p->params.mono = mono != 0;
+    p->dsp.set(p->params);
+    return POWERBAY_OK;
+}
+int powerbay_set_reverb(powerbay_player* p, int enabled, const powerbay_reverb* r) {
+    if (!p || (enabled && !r)) return POWERBAY_E_ARG;
+    std::lock_guard lk(p->pmu);
+    p->params.rev_on = enabled != 0;
+    if (r) {
+        auto c = [](float v) { return v >= 0.f && v <= 1.f ? v : (v > 1.f ? 1.f : 0.f); };
+        auto& q = p->params.rev;
+        q.damp = c(r->damp); q.filter = c(r->filter); q.fade = c(r->fade); q.pre_mix = c(r->pre_delay_mix); q.size = c(r->size); q.mix = c(r->mix);
+        q.pre_ms = r->pre_delay_ms >= 0.f && r->pre_delay_ms <= 100.f ? r->pre_delay_ms : (r->pre_delay_ms > 100.f ? 100.f : 0.f);
+    }
+    p->dsp.set(p->params);
+    return POWERBAY_OK;
+}
+int powerbay_set_tempo(powerbay_player* p, float ratio) {
+    if (!p || !(ratio >= 0.5f && ratio <= 2.0f)) return POWERBAY_E_ARG;
+    p->tempo_ratio.store(ratio);
     return POWERBAY_OK;
 }
 int powerbay_eq_response(float preamp_db, const powerbay_band* bands, int n, int sample_rate, const float* freqs, int count, float* out_db) {

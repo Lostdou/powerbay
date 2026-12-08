@@ -9,6 +9,7 @@
 #include "decoder.h"
 #include "dsp.h"
 #include "ring.h"
+#include "tempo.h"
 
 struct ma_device;
 struct ma_context;
@@ -98,6 +99,9 @@ struct powerbay_player {
     std::atomic<uint64_t> written_total{0}, consumed_total{0};
     std::atomic<uint32_t> cb_count{0};
     std::atomic<float> volume{1.0f};
+    std::atomic<float> tempo_ratio{1.0f};
+    powerbay::Tempo tempo{static_cast<double>(powerbay::kRate)};   // solo el hilo de audio
+    bool tempo_dirty = true;                                        // idem: vaciar al volver de hold o al cambiar de tasa
     // Tap de lo que suena (post DSP, antes del volumen: la visualización no depende del control de volumen) para visualización: el callback escribe, la UI copia lo más reciente (un desgarro es inocuo).
     static constexpr size_t kTap = 8192;
     std::vector<float> tap = std::vector<float>(kTap * 2, 0.f);

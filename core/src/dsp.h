@@ -1,10 +1,12 @@
 #pragma once
-// Cadena DSP del core: preamp -> EQ (biquads RBJ) -> tone -> limiter. Procesa float estéreo entrelazado a kRate.
+// Cadena DSP del core: preamp -> EQ (biquads RBJ) -> tone -> mono/expand/balance -> reverb -> limiter. Procesa float estéreo entrelazado a kRate.
 // Hilos: set() desde la app (escritor, seqlock); process() solo desde el hilo de audio (sin locks ni alloc).
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+#include "reverb.h"
 
 namespace powerbay {
 
@@ -32,6 +34,11 @@ struct DspParams {
     Band bands[kMaxBands];
     bool tone_on = false;
     float bass_db = 0.f, treble_db = 0.f;
+    // espacio: balance -1..1 (izq..der), expand 0..1 (ensancha el lado, M/S), mono = (L+R)/2
+    float balance = 0.f, expand = 0.f;
+    bool mono = false;
+    bool rev_on = false;
+    ReverbParams rev;
     bool limiter_on = false;
     float ceiling_db = -0.3f;
 };
@@ -51,6 +58,7 @@ private:
     bool read_params(DspParams& out);
     void run(Biquad& b, float* io, size_t frames);
     void limit(float* io, size_t frames);
+    void space(float* io, size_t frames);
 
     double fs_;
     std::atomic<uint32_t> seq_{0};
@@ -61,6 +69,9 @@ private:
     int neq_ = 0;
     Biquad tone_[2];
     double pre_lin_ = 1.0;
+    Reverb rev_;
+    float gl_ = 1.f, gr_ = 1.f, side_ = 1.f;   // ganancias de balance y lado del bloque anterior (rampa para no hacer clic)
+    bool rev_was_on_ = false;
     bool limiter_was_on_ = false;
     double ceil_lin_ = 0.966;
     std::vector<float> dly_;        // retardo de audio (kLookahead frames * 2)

@@ -75,12 +75,12 @@
           <StackPanel HorizontalAlignment="Center" Spacing="4">
             <TextBlock Text="Graves" FontWeight="Bold" HorizontalAlignment="Center" />
             <TextBlock Text="{Binding Bass, StringFormat={}{0:+0.0;-0.0;0} dB}" FontWeight="SemiBold" Foreground="{DynamicResource PowerBayText2}" HorizontalAlignment="Center" />
-            <local:Knob Width="124" Height="124" Value="{Binding Bass}" />
+            <local:Knob Width="124" Height="124" Value="{Binding Bass}" Arc="FromCenter" Dimmed="{Binding !ToneEnabled}" />
           </StackPanel>
           <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="4">
             <TextBlock Text="Agudos" FontWeight="Bold" HorizontalAlignment="Center" />
             <TextBlock Text="{Binding Treble, StringFormat={}{0:+0.0;-0.0;0} dB}" FontWeight="SemiBold" Foreground="{DynamicResource PowerBayText2}" HorizontalAlignment="Center" />
-            <local:Knob Width="124" Height="124" Value="{Binding Treble}" />
+            <local:Knob Width="124" Height="124" Value="{Binding Treble}" Arc="FromCenter" Dimmed="{Binding !ToneEnabled}" />
           </StackPanel>
         </Grid>
       </StackPanel>

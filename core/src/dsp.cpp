@@ -58,7 +58,7 @@ void eq_response(float preamp_db, const Band* bands, int n, double fs, const flo
     }
 }
 
-Dsp::Dsp(double fs) : fs_(fs), dly_(static_cast<size_t>(kLookahead) * 2, 0.f), need_(kLookahead + 1, 1.0), m_(kLookahead + 1, 1.0) {
+Dsp::Dsp(double fs) : fs_(fs), rev_(fs), dly_(static_cast<size_t>(kLookahead) * 2, 0.f), need_(kLookahead + 1, 1.0), m_(kLookahead + 1, 1.0) {
     rel_ = 1.0 - std::exp(-1.0 / (0.1 * fs));   // la ganancia sube con constante de 100 ms
     apply(cur_);
 }
@@ -97,6 +97,7 @@ void Dsp::apply(const DspParams& p) {
     tone_[0].c = design(kLowShelf, fs_, 100.0, 0.707, p.bass_db);
     tone_[1].c = design(kHighShelf, fs_, 10000.0, 0.707, p.treble_db);
     ceil_lin_ = std::pow(10.0, std::min<double>(p.ceiling_db, 0.0) / 20.0);
+    rev_.set(p.rev);
 }
 
 void Dsp::run(Biquad& b, float* io, size_t frames) {   // forma directa II transpuesta, estado en double
@@ -141,11 +142,27 @@ void Dsp::limit(float* io, size_t frames) {
     }
 }
 
+// Mono / ensanchado (M/S) / balance. Las ganancias llegan al valor nuevo con una rampa lineal a lo largo del bloque.
+void Dsp::space(float* io, size_t frames) {
+    const DspParams& p = cur_;
+    const float side = p.mono ? 0.f : 1.f + 2.f * p.expand;
+    const float tl = p.balance > 0 ? 1.f - p.balance : 1.f, tr = p.balance < 0 ? 1.f + p.balance : 1.f;
+    for (size_t i = 0; i < frames; ++i) {
+        const float t = static_cast<float>(i + 1) / static_cast<float>(frames);
+        const float s = side_ + (side - side_) * t, gl = gl_ + (tl - gl_) * t, gr = gr_ + (tr - gr_) * t;
+        const float l = io[i * 2], r = io[i * 2 + 1];
+        const float m = (l + r) * 0.5f, d = (l - r) * 0.5f * s;
+        io[i * 2] = (m + d) * gl; io[i * 2 + 1] = (m - d) * gr;
+    }
+    side_ = side; gl_ = tl; gr_ = tr;
+}
+
 void Dsp::set_rate(double fs) {
     fs_ = fs;
     rel_ = 1.0 - std::exp(-1.0 / (0.1 * fs));
     for (auto& b : eq_) b = Biquad{};
     tone_[0] = tone_[1] = Biquad{};
+    rev_.set_rate(fs); rev_was_on_ = false;
     limiter_was_on_ = false;
     neq_ = 0;
     apply(cur_);
@@ -153,7 +170,7 @@ void Dsp::set_rate(double fs) {
 
 bool Dsp::active() const {
     const DspParams& p = cur_;
-    return (p.eq_on && (p.preamp_db != 0.f || neq_ > 0)) || (p.tone_on && (p.bass_db != 0.f || p.treble_db != 0.f)) || p.limiter_on;
+    return (p.eq_on && (p.preamp_db != 0.f || neq_ > 0)) || (p.tone_on && (p.bass_db != 0.f || p.treble_db != 0.f)) || p.balance != 0.f || p.expand != 0.f || p.mono || p.rev_on || p.limiter_on;
 }
 
 void Dsp::process(float* io, size_t frames) {
@@ -173,6 +190,11 @@ void Dsp::process(float* io, size_t frames) {
         if (p.bass_db != 0.f) run(tone_[0], io, frames);
         if (p.treble_db != 0.f) run(tone_[1], io, frames);
     }
+    if (p.mono || p.expand != 0.f || p.balance != 0.f || side_ != 1.f || gl_ != 1.f || gr_ != 1.f) space(io, frames);
+    if (p.rev_on) {
+        if (!rev_was_on_) { rev_.reset(); rev_was_on_ = true; }
+        rev_.process(io, frames);
+    } else rev_was_on_ = false;
     if (p.limiter_on) {
         if (!limiter_was_on_) {   // al activarlo: estado limpio
             std::fill(dly_.begin(), dly_.end(), 0.f);

@@ -15,6 +15,7 @@
 #include "dsp.h"
 #include "player.h"
 #include "ring.h"
+#include "tempo.h"
 #include "powerbay.h"
 
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); return 1; } } while (0)
@@ -312,6 +313,85 @@ static int test_crossfade() {
 }
 
 // ---- Remuestreo (soxr) ----
+static int test_space() {
+    using namespace powerbay;
+    auto run = [&](const DspParams& p, float l, float r) {
+        Dsp d(kRate); d.set(p);
+        std::vector<float> x(2 * 4800);
+        for (int pass = 0; pass < 2; ++pass) {   // 2.ª pasada: la rampa ya terminó
+            for (size_t i = 0; i < 4800; ++i) { x[i * 2] = l; x[i * 2 + 1] = r; }
+            d.process(x.data(), 4800);
+        }
+        return std::pair<float, float>{x[4000 * 2], x[4000 * 2 + 1]};
+    };
+    DspParams p;
+    auto o = run(p, 0.5f, 0.25f); CHECK(o.first == 0.5f && o.second == 0.25f);            // neutro: intacto
+    p.balance = 0.5f; o = run(p, 1.f, 1.f); CHECK(std::fabs(o.first - 0.5f) < 1e-5f && o.second == 1.f);   // der: atenúa la izq
+    p.balance = -1.f; o = run(p, 1.f, 1.f); CHECK(std::fabs(o.second) < 1e-5f && o.first == 1.f);
+    p = DspParams{}; p.mono = true; o = run(p, 1.f, 0.f); CHECK(std::fabs(o.first - 0.5f) < 1e-5f && std::fabs(o.second - 0.5f) < 1e-5f);
+    p = DspParams{}; p.expand = 1.f; o = run(p, 1.f, 0.f);                                  // lado x3: mid 0.5, side 0.5*3
+    CHECK(std::fabs(o.first - 2.f) < 1e-5f && std::fabs(o.second + 1.f) < 1e-5f);
+    p = DspParams{}; p.expand = 1.f; o = run(p, 0.7f, 0.7f); CHECK(std::fabs(o.first - 0.7f) < 1e-5f);   // mono puro: sin cambio
+    std::puts("space: ok (balance/mono/expand)");
+    return 0;
+}
+
+static int test_reverb() {
+    using namespace powerbay;
+    DspParams p; p.rev_on = true; p.rev.mix = 1.f; p.rev.size = 0.7f;
+    Dsp d(kRate); d.set(p);
+    std::vector<float> x(2 * kRate, 0.f); x[0] = x[1] = 1.f;                                 // impulso
+    for (size_t off = 0; off < kRate; off += 480) d.process(x.data() + off * 2, 480);
+    double early = 0, late = 0;
+    for (size_t i = 100; i < 12000; ++i) early += std::fabs(x[i * 2]);
+    for (size_t i = 36000; i < 48000; ++i) late += std::fabs(x[i * 2]);
+    bool fin = true; for (float v : x) if (!std::isfinite(v) || std::fabs(v) > 4.f) fin = false;
+    std::printf("reverb: cola temprana %.2f, tardía %.2f\n", early, late);
+    CHECK(fin && early > 0.5 && late > 0.01 && late < early);                                // hay cola y decae
+    DspParams q; q.rev_on = true; q.rev.mix = 0.f; Dsp d0(kRate); d0.set(q);
+    auto a = sine(440, 4800), b = a; d0.process(b.data(), 4800); CHECK(a == b);              // mix 0: intacto
+    return 0;
+}
+
+static int test_tempo() {
+    using namespace powerbay;
+    const double hz = 440;
+    for (double r : {0.75, 1.25, 1.5}) {
+        Tempo t(kRate); t.set_ratio(r);
+        auto x = sine(hz, kRate * 4);                                                        // 4 s
+        std::vector<float> y(2);
+        size_t pushed = 0;
+        for (; pushed + 480 <= static_cast<size_t>(kRate) * 4; pushed += 480) {
+            t.push(x.data() + pushed * 2, 480);
+            const size_t a = t.avail(); const size_t at = y.size(); y.resize(at + a * 2); t.pull(y.data() + at, a);
+        }
+        const double frames = static_cast<double>(y.size() / 2 - 1);
+        std::printf("tempo %.2f: %.0f frames de salida (esperado ~%.0f)\n", r, frames, kRate * 4 / r);
+        CHECK(std::fabs(frames - kRate * 4 / r) < kRate * 0.15);                              // duración ~ 1/ratio
+        int zc = 0; for (size_t i = 4801; i + 1 < y.size() / 2; ++i) if ((y[i * 2] < 0) != (y[(i - 1) * 2] < 0)) ++zc;
+        const double f = zc / 2.0 / ((y.size() / 2 - 4801) / static_cast<double>(kRate));
+        CHECK(std::fabs(f - hz) < 8);                                                         // el tono no cambia
+    }
+    // en el reproductor: la posición (frames consumidos del ring) avanza ratio veces más rápido que lo que sale
+    std::string err;
+    const std::string f = const_wav("powerbay_tempo_test.wav", 0.3f, 3.0);
+    powerbay_player p(false);
+    CHECK(powerbay_set_tempo(&p, 1.5f) == POWERBAY_OK && powerbay_set_tempo(&p, 3.f) == POWERBAY_E_ARG);
+    CHECK(p.open(f.c_str(), 0, -1, RgInfo{}, err) > 0);
+    p.playing.store(true);
+    std::vector<float> blk(512 * 2); size_t blocks = 0;
+    for (auto t0 = std::chrono::steady_clock::now(); !p.ended.load() && std::chrono::steady_clock::now() - t0 < std::chrono::seconds(30); ++blocks) {
+        const uint64_t before = p.consumed_total.load();
+        p.render(blk.data(), 512);
+        if (p.consumed_total.load() == before) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    std::printf("tempo player: %zu bloques (~%zu frames de salida, esperado ~%d); entrada consumida %llu\n", blocks, blocks * 512, kRate * 2, (unsigned long long)p.consumed_total.load());
+    CHECK(p.ended.load() && std::abs(static_cast<int>(blocks * 512) - kRate * 2) < kRate * 0.2);   // 3 s a 1,5x = 2 s
+    CHECK(std::abs(static_cast<long long>(p.consumed_total.load()) - kRate * 3) < kRate * 0.2);    // y la posición recorre los 3 s de la pista
+    std::remove(f.c_str());
+    return 0;
+}
+
 static int test_resampler() {
     std::string err;
     const std::string wav = (std::filesystem::temp_directory_path() / "powerbay_rs_test.wav").string();
@@ -491,7 +571,7 @@ int main() {
     if (test_ring()) return 1;
     if (test_output() || test_spectrum() || test_waveform()) return 1;
     if (test_resampler() || test_replaygain() || test_crossfade()) return 1;
-    if (test_eq_response() || test_eq_time_domain() || test_limiter() || test_dsp_param_race()) return 1;
+    if (test_eq_response() || test_eq_time_domain() || test_limiter() || test_dsp_param_race() || test_space() || test_reverb() || test_tempo()) return 1;
     if (const char* f = std::getenv("POWERBAY_TEST_FILE")) {
         if (test_decode(f)) return 1;
         if (test_gapless(f)) return 1;

@@ -16,7 +16,7 @@ extern "C" {
 #  define POWERBAY_API __attribute__((visibility("default")))
 #endif
 
-#define POWERBAY_ABI_VERSION 8
+#define POWERBAY_ABI_VERSION 9
 
 enum { POWERBAY_OK = 0, POWERBAY_E_OPEN = -1, POWERBAY_E_FORMAT = -2, POWERBAY_E_DEVICE = -3, POWERBAY_E_ARG = -4, POWERBAY_E_RATE = -5 };
 enum { POWERBAY_STATE_IDLE = 0, POWERBAY_STATE_PLAYING = 1, POWERBAY_STATE_PAUSED = 2, POWERBAY_STATE_ENDED = 3 };
@@ -56,6 +56,13 @@ typedef struct { int32_t type; float freq; float q; float gain_db; } powerbay_ba
 POWERBAY_API int powerbay_set_eq(powerbay_player*, int enabled, float preamp_db, const powerbay_band* bands, int n);
 POWERBAY_API int powerbay_set_tone(powerbay_player*, int enabled, float bass_db, float treble_db);
 POWERBAY_API int powerbay_set_limiter(powerbay_player*, int enabled, float ceiling_db);
+/* balance -1 (izq) .. 1 (der); expand 0..1 ensancha el estéreo (M/S); mono mezcla ambos canales. */
+POWERBAY_API int powerbay_set_space(powerbay_player*, float balance, float expand, int mono);
+/* Reverb: todo 0..1 salvo pre_delay_ms (0..100). */
+typedef struct { float damp, filter, fade, pre_delay_ms, pre_delay_mix, size, mix; } powerbay_reverb;
+POWERBAY_API int powerbay_set_reverb(powerbay_player*, int enabled, const powerbay_reverb* r);
+/* Tempo sin cambiar el tono: 0.5..2 (1 = apagado). La posición y la duración siguen en tiempo de la pista. */
+POWERBAY_API int powerbay_set_tempo(powerbay_player*, float ratio);
 /* Respuesta en frecuencia (dB) de preamp + bandas, para dibujar la curva. No necesita un reproductor. */
 POWERBAY_API int powerbay_eq_response(float preamp_db, const powerbay_band* bands, int n, int sample_rate,
                                 const float* freqs, int count, float* out_db);
