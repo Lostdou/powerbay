@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <mutex>
 #include <vector>
 #include <soxr.h>
 
@@ -14,6 +15,10 @@ extern "C" {
 }
 
 namespace powerbay {
+
+static std::mutex g_http_mu;
+static std::string g_http_headers;
+void Decoder::set_http_headers(const std::string& h) { std::lock_guard lk(g_http_mu); g_http_headers = h; }
 
 struct Decoder::Impl {
     AVFormatContext* fmt = nullptr;
@@ -125,7 +130,21 @@ std::unique_ptr<Decoder> Decoder::open(const char* utf8_path, std::string& err, 
         err = std::string(what) + ": " + buf;
         return std::unique_ptr<Decoder>();
     };
-    int rc = avformat_open_input(&p->fmt, utf8_path, nullptr, nullptr);
+    // URL remota (stream resuelto por yt-dlp u otro): reconexión, timeout de E/S y cabeceras del resolvedor. Con 'network' apagado FFmpeg falla con un error claro.
+    AVDictionary* opts = nullptr;
+    const bool remote = std::strncmp(utf8_path, "http://", 7) == 0 || std::strncmp(utf8_path, "https://", 8) == 0;
+    if (remote) {
+        std::string h; { std::lock_guard lk(g_http_mu); h = g_http_headers; }
+        if (!h.empty()) av_dict_set(&opts, "headers", h.c_str(), 0);
+        av_dict_set(&opts, "reconnect", "1", 0);
+        av_dict_set(&opts, "reconnect_streamed", "1", 0);
+        av_dict_set(&opts, "reconnect_delay_max", "5", 0);
+        av_dict_set(&opts, "rw_timeout", "10000000", 0);   // 10 s (us)
+        av_dict_set(&opts, "probesize", "524288", 0);
+        av_dict_set(&opts, "analyzeduration", "1500000", 0);
+    }
+    int rc = avformat_open_input(&p->fmt, utf8_path, nullptr, &opts);
+    av_dict_free(&opts);
     if (rc < 0) return fail("open", rc);
     if ((rc = avformat_find_stream_info(p->fmt, nullptr)) < 0) return fail("stream_info", rc);
 

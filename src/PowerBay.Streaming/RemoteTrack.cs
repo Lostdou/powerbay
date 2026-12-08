@@ -1,0 +1,30 @@
+namespace PowerBay.Streaming;
+
+/// <summary>Pista de un servicio de streaming (solo metadatos de su API oficial). El audio se busca aparte.</summary>
+public sealed record RemoteTrack(string Service, string Id, string Title, string Artist, string? Album, long DurationMs, string? Isrc, string? CoverUrl)
+{
+    /// <summary>Clave estable para cachés y para la ruta virtual de la cola.</summary>
+    public string Key => $"{Service}:{Id}";
+
+    /// <summary>Ruta virtual que se guarda en la cola: <c>pbstream://spotify/ID</c>.</summary>
+    public string Uri => $"pbstream://{Service}/{Id}";
+
+    public static bool IsStreamUri(string path) => path.StartsWith("pbstream://", StringComparison.Ordinal);
+
+    public static (string Service, string Id)? ParseUri(string path)
+    {
+        if (!IsStreamUri(path)) return null;
+        var rest = path["pbstream://".Length..];
+        var i = rest.IndexOf('/');
+        return i > 0 && i < rest.Length - 1 ? (rest[..i], rest[(i + 1)..]) : null;
+    }
+}
+
+/// <summary>Un resultado de búsqueda de audio (p. ej. un video de YouTube).</summary>
+public sealed record Candidate(string Id, string Title, string Channel, long DurationMs, string Url);
+
+/// <summary>Stream directo listo para abrir con FFmpeg. <see cref="Headers"/>: una línea "Nombre: valor" por cabecera.</summary>
+public sealed record ResolvedStream(string Url, string Headers, DateTimeOffset? ExpiresAt, string? Codec, double? BitrateKbps, string SourceId)
+{
+    public bool Fresh => ExpiresAt is null || ExpiresAt > DateTimeOffset.UtcNow.AddMinutes(5);
+}

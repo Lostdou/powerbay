@@ -685,6 +685,7 @@ int powerbay_set_reverb(powerbay_player* p, int enabled, const powerbay_reverb* 
     p->dsp.set(p->params);
     return POWERBAY_OK;
 }
+void powerbay_set_http_headers(const char* h) { powerbay::Decoder::set_http_headers(h ? h : ""); }
 int powerbay_set_tempo(powerbay_player* p, float ratio) {
     if (!p || !(ratio >= 0.5f && ratio <= 2.0f)) return POWERBAY_E_ARG;
     p->tempo_ratio.store(ratio);

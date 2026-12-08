@@ -14,6 +14,8 @@ public:
     // [start_ms, end_ms) delimita una pista dentro del archivo (CUE); end_ms < 0 = hasta el final.
     // out_rate: tasa de salida. Si difiere de la del archivo se remuestrea con soxr (calidad muy alta).
     static std::unique_ptr<Decoder> open(const char* utf8_path, std::string& err, int64_t start_ms = 0, int64_t end_ms = -1, int out_rate = kRate);
+    // Cabeceras HTTP ("Nombre: valor" por línea, separadas por CRLF) para abrir URLs http(s). Global del proceso; thread-safe. Vacío = las de FFmpeg.
+    static void set_http_headers(const std::string& headers);
     ~Decoder();
     Decoder(const Decoder&) = delete;
     Decoder& operator=(const Decoder&) = delete;

@@ -133,6 +133,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private int _nowRating;
     private readonly Dictionary<long, int> _rated = [];   // valoraciones hechas en esta sesión (las filas en cola son inmutables)
     private long _nowId;
+    /// <summary>Búsqueda y reproducción de pistas en línea (yt-dlp); se crea antes del reproductor.</summary>
+    public OnlineService Online { get; }
     private int RatingOf(TrackRow r) => _rated.TryGetValue(r.Id, out var v) ? v : r.Rating;
     public bool Liked => NowRating >= 4;
     public bool Disliked => NowRating is > 0 and < 3;
@@ -211,6 +213,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _repo = new LibraryRepo(db);
         _scanner = new Scanner(db);
         _settings = new SettingsStore(db);
+        Online = new OnlineService(() => _settings.Get("ytdlp.path"));
+        CoverCache.RemoteCover = Online.CoverAsync;
         _playlists = new PlaylistStore(db, _repo);
         Lyrics = new LyricsViewModel(_playlists);
         Volume = double.TryParse(Environment.GetEnvironmentVariable("POWERBAY_VOLUME"), System.Globalization.CultureInfo.InvariantCulture, out var v0)
@@ -221,7 +225,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             _player = new Player { Volume = (float)Volume };
-            _pc = new PlaybackController(_player, id => _repo.RecordPlay(id));
+            _pc = new PlaybackController(_player, id => _repo.RecordPlay(id), Online);
             _pc.Queue.Repeat = Repeat; _pc.Queue.Shuffle = Shuffle;
             _pc.TrackChanged += OnTrackChanged;
             _pc.StateChanged += () => IsPlaying = _pc.IsPlaying;
@@ -263,8 +267,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _settings.SetDouble("volume", Volume);
             _settings.SetBool("shuffle", Shuffle);
             _settings.Set("repeat", Repeat.ToString());
-            if (_pc?.Queue is { Count: > 0 } q)
-                _settings.SaveQueue(new SavedQueue(q.Items.Select(x => x.Id).ToList(), q.Position,
+            if (_pc?.Queue is { Count: > 0 } q && q.Items.Any(x => x.Id > 0))   // las pistas en línea no se guardan: no están en la biblioteca
+                _settings.SaveQueue(new SavedQueue(q.Items.Where(x => x.Id > 0).Select(x => x.Id).ToList(), q.Items.Take(q.Position).Count(x => x.Id > 0),
                     (long)(_pc.Now?.Position.TotalMilliseconds ?? 0), Repeat.ToString().ToLowerInvariant(), Shuffle));
         }
         catch { /* al cerrar no se puede avisar; se pierde solo el último estado */ }
@@ -381,6 +385,25 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Header = $"Resultados para «{value.Trim()}»";
         CanGoBack = false;
         ShowTracks(_repo.Search(value.Trim()));
+    }
+
+    /// <summary>Busca el texto en YouTube con yt-dlp y lo muestra como una lista más: se reproduce con el mismo DSP.</summary>
+    [RelayCommand]
+    private async Task SearchOnline()
+    {
+        var q = SearchText.Trim();
+        if (q.Length == 0) return;
+        if (!Online.Available) { Status = "Para buscar en línea hace falta yt-dlp: ponelo en la carpeta «tools» junto a PowerBay.exe."; return; }
+        Status = $"Buscando «{q}» en línea…";
+        try
+        {
+            var rows = await Online.SearchAsync(q);
+            if (SearchText.Trim() != q) return;   // el usuario siguió escribiendo
+            Header = $"En línea: «{q}»"; CanGoBack = false;
+            ShowTracks(rows);
+            Status = rows.Count == 0 ? "Sin resultados en línea." : "";
+        }
+        catch (Exception ex) { Status = "Búsqueda en línea: " + ex.Message; }
     }
 
     private void ShowTracks(IReadOnlyList<TrackRow> rows)
@@ -536,12 +559,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Lyrics.SetTrack(t);
         var wgen = _coverGen + 1;   // misma generación que usará la carátula
         Waveform = null;
-        if (t is not null) _ = LoadWaveformAsync(t, wgen);
+        if (t is not null && !Online.IsRemote(t.Path)) _ = LoadWaveformAsync(t, wgen);
         SaveState();   // por si la app se cierra de golpe
         if (ShowQueue) RefreshQueue();
         var gen = ++_coverGen;
         if (t is null) { CoverBytes = null; Cover = null; return; }
-        var bytes = await Task.Run(() => CoverArt.Load(t.Path));
+        var bytes = Online.IsRemote(t.Path) ? await Online.CoverAsync(t.Path) : await Task.Run(() => CoverArt.Load(t.Path));
         if (gen != _coverGen) return;
         CoverBytes = bytes;
         Cover = bytes is null ? null : new Bitmap(new MemoryStream(bytes));

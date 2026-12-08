@@ -3,6 +3,8 @@
   <Project Path="src/Smoke/Smoke.csproj" />
   <Project Path="src/PowerBay.Library/PowerBay.Library.csproj" />
   <Project Path="src/PowerBay.Playback/PowerBay.Playback.csproj" />
+  <Project Path="src/PowerBay.Streaming/PowerBay.Streaming.csproj" />
+  <Project Path="tests/PowerBay.Streaming.Tests/PowerBay.Streaming.Tests.csproj" />
   <Project Path="tests/PowerBay.Library.Tests/PowerBay.Library.Tests.csproj" />
   <Project Path="tests/PowerBay.Playback.Tests/PowerBay.Playback.Tests.csproj" />
 </Solution>

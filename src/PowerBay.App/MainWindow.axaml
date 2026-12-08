@@ -228,6 +228,7 @@
             <Button Classes="pill" Content="&#xE8B1;" Command="{Binding ShuffleAllCommand}" ToolTip.Tip="Reproducir todo al azar" AutomationProperties.Name="Reproducir todo al azar" IsVisible="{Binding !ShowGroups}" />
             <Button Classes="pill" Content="&#xE768;" Command="{Binding PlayAllCommand}" ToolTip.Tip="Reproducir todo" AutomationProperties.Name="Reproducir todo" IsVisible="{Binding !ShowGroups}" />
             <TextBox Name="SearchBox" Classes="pillbox" Width="270" Text="{Binding SearchText}" PlaceholderText="Buscar…" />
+            <Button Classes="pill text" Content="En línea" Command="{Binding SearchOnlineCommand}" IsVisible="{Binding SearchText.Length}" ToolTip.Tip="Buscar este texto en YouTube y reproducirlo con tu ecualizador" AutomationProperties.Name="Buscar en línea" />
             <Button Classes="pill text" Name="AddFolderButton" Content="+  Carpeta" IsEnabled="{Binding !Scanning}" ToolTip.Tip="Agregar una carpeta de música" AutomationProperties.Name="Agregar una carpeta de música" />
           </StackPanel>
           <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8" IsVisible="{Binding ShowPlaylistTools}">

@@ -16,7 +16,7 @@ extern "C" {
 #  define POWERBAY_API __attribute__((visibility("default")))
 #endif
 
-#define POWERBAY_ABI_VERSION 9
+#define POWERBAY_ABI_VERSION 10
 
 enum { POWERBAY_OK = 0, POWERBAY_E_OPEN = -1, POWERBAY_E_FORMAT = -2, POWERBAY_E_DEVICE = -3, POWERBAY_E_ARG = -4, POWERBAY_E_RATE = -5 };
 enum { POWERBAY_STATE_IDLE = 0, POWERBAY_STATE_PLAYING = 1, POWERBAY_STATE_PAUSED = 2, POWERBAY_STATE_ENDED = 3 };
@@ -39,6 +39,9 @@ typedef struct { float track_gain_db, track_peak, album_gain_db, album_peak; } p
 POWERBAY_API int  powerbay_open(powerbay_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms, const powerbay_rg* rg);
 POWERBAY_API int  powerbay_set_next(powerbay_player*, const char* utf8_path, int64_t start_ms, int64_t end_ms, const powerbay_rg* rg);
 POWERBAY_API void powerbay_clear_next(powerbay_player*);
+/* Cabeceras HTTP ("Nombre: valor" por línea, separadas por CRLF; UTF-8) que se envían al abrir URLs http(s) (los streams que resuelve yt-dlp las piden). NULL o "" = por defecto.
+ * powerbay_open / powerbay_set_next aceptan también una URL http(s) en lugar de una ruta (requiere FFmpeg con red y TLS). */
+POWERBAY_API void powerbay_set_http_headers(const char* utf8_headers);
 POWERBAY_API int  powerbay_play(powerbay_player*);
 POWERBAY_API int  powerbay_pause(powerbay_player*);
 POWERBAY_API int  powerbay_seek(powerbay_player*, int64_t ms);      /* relativo a la pista que se oye */

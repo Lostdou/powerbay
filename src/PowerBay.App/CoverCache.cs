@@ -10,8 +10,16 @@ public static class CoverCache
     private const int Max = 600;
     private static readonly ConcurrentDictionary<string, Task<Bitmap?>> Cache = new();
 
+    /// <summary>Quien sabe bajar la portada de pistas en línea (la app lo asigna al crear el modelo de vista).</summary>
+    public static Func<string, Task<byte[]?>>? RemoteCover;
+
     public static Task<Bitmap?> GetAsync(TrackRow t)
     {
+        if (t.Id <= 0 && RemoteCover is { } rc)
+            return Cache.GetOrAdd("r" + t.Path, _ => Task.Run(async () =>
+            {
+                try { return await rc(t.Path) is { } b ? Bitmap.DecodeToWidth(new MemoryStream(b), 128) : null; } catch { return null; }
+            }));
         var key = t.AlbumId is { } a ? "a" + a : "d" + Path.GetDirectoryName(t.Path);
         if (Cache.Count > Max) Cache.Clear();
         return Cache.GetOrAdd(key, _ => Task.Run(() =>

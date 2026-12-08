@@ -27,6 +27,7 @@ internal static partial class NativeCore
     [LibraryImport(Lib, EntryPoint = "powerbay_set_limiter")] internal static partial int SetLimiter(IntPtr p, int enabled, float ceilingDb);
     [LibraryImport(Lib, EntryPoint = "powerbay_set_space")] internal static partial int SetSpace(IntPtr p, float balance, float expand, int mono);
     [LibraryImport(Lib, EntryPoint = "powerbay_set_reverb")] internal static partial int SetReverb(IntPtr p, int enabled, in ReverbSettings r);
+    [LibraryImport(Lib, EntryPoint = "powerbay_set_http_headers", StringMarshalling = StringMarshalling.Utf8)] internal static partial void SetHttpHeaders(string? headers);
     [LibraryImport(Lib, EntryPoint = "powerbay_set_tempo")] internal static partial int SetTempo(IntPtr p, float ratio);
     [LibraryImport(Lib, EntryPoint = "powerbay_set_replaygain")] internal static partial int SetReplayGain(IntPtr p, int mode, float preampDb, float fallbackDb, int preventClip);
     [LibraryImport(Lib, EntryPoint = "powerbay_set_crossfade")] internal static partial int SetCrossfade(IntPtr p, int ms);

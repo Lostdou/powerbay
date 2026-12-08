@@ -3,14 +3,27 @@ using PowerBay.Library;
 
 namespace PowerBay.Playback;
 
+/// <summary>Pistas que no están en disco (Spotify/Tidal/YouTube vía yt-dlp): la ruta es un identificador y la URL real se resuelve aparte.</summary>
+public interface IStreamSource
+{
+    bool IsRemote(string path);
+    /// <summary>Sin esperar: la URL ya resuelta, si la hay.</summary>
+    bool TryGetReady(string path, out string url, out string? headers);
+    /// <summary>Resuelve en segundo plano; falla con el motivo legible para el usuario.</summary>
+    Task EnsureAsync(string path);
+}
+
 /// <summary>
 /// Decide qué suena y cuándo: abre la pista actual, precarga la siguiente (gapless) y, al sondear (<see cref="Tick"/>,
 /// ~10 veces/s desde el hilo de UI), detecta que el core cambió de pista por el serial. Todo desde un solo hilo.
 /// </summary>
-public sealed class PlaybackController(IAudioEngine engine, Action<long>? recordPlay = null)
+public sealed class PlaybackController(IAudioEngine engine, Action<long>? recordPlay = null, IStreamSource? streams = null)
 {
     private int _curSerial, _nextSerial;
     private bool _counted, _endHandled;
+    // Pista remota todavía sin URL: el audio anterior queda en pausa y Tick abre la nueva al resolverse (sin bloquear la UI).
+    private (TrackRow Track, Task Task, TimeSpan? Seek)? _pending;
+    private (TrackRow Track, Task Task)? _prefetch;
 
     public PlayQueue Queue { get; } = new();
     public bool IsPlaying { get; private set; }
@@ -35,7 +48,7 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
     {
         Queue.Restore(inPlayOrder, pos, shuffle, repeat);
         if (!OpenCurrent()) return;
-        if (position > TimeSpan.Zero) engine.Seek(position);
+        if (position > TimeSpan.Zero) { if (_pending is { } p) _pending = p with { Seek = position }; else engine.Seek(position); }
         SetPlaying(false);
     }
 
@@ -95,6 +108,12 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
 
     public void Tick()
     {
+        if (_pending is not null) { TickPending(); return; }
+        if (_prefetch is { Task.IsCompleted: true } pf)
+        {
+            _prefetch = null;
+            if (pf.Task.IsCompletedSuccessfully && ReferenceEquals(Queue.PeekNext(), pf.Track)) PreloadNext();
+        }
         if (engine.Now is not { } now) return;
         if (now.Serial != _curSerial)
         {
@@ -105,7 +124,7 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
         if (!_counted && Queue.Current is { } t && now.Position >= TimeSpan.FromMilliseconds(Math.Min(30_000, Math.Max(1000, t.PlayDurationMs / 2))))
         {
             _counted = true;
-            recordPlay?.Invoke(t.Id);
+            if (t.Id > 0) recordPlay?.Invoke(t.Id);   // las remotas no están en la biblioteca
         }
         if (engine.State == PlayerState.Ended && IsPlaying && !_endHandled)
         {
@@ -126,11 +145,21 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
     // Abre la pista actual; si falla pasa a la siguiente hasta agotar la cola.
     private bool OpenCurrent()
     {
+        _pending = null;
         for (var tries = Queue.Count; tries > 0 && Queue.Current is { } t; tries--)
         {
+            if (streams is not null && streams.IsRemote(t.Path) && !streams.TryGetReady(t.Path, out _, out _))
+            {
+                // Sin URL aún: pausa lo anterior, muestra la pista y resuelve en segundo plano.
+                engine.Pause();
+                _pending = (t, streams.EnsureAsync(t.Path), null);
+                _counted = false; _endHandled = false;
+                TrackChanged?.Invoke(t);
+                return true;
+            }
             try
             {
-                _curSerial = engine.Open(t.Path, Start(t), t.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null, Rg(t));
+                _curSerial = engine.Open(PathFor(t), Start(t), t.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null, Rg(t));
                 _counted = false; _endHandled = false;
                 TrackChanged?.Invoke(t);
                 PreloadNext();
@@ -147,11 +176,53 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
         return false;
     }
 
+    private void TickPending()
+    {
+        var (t, task, seek) = _pending!.Value;
+        if (!task.IsCompleted) return;
+        if (!ReferenceEquals(Queue.Current, t)) { _pending = null; return; }   // el usuario ya cambió de pista
+        _pending = null;
+        if (task.IsCompletedSuccessfully)
+        {
+            try
+            {
+                _curSerial = engine.Open(PathFor(t), Start(t), t.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null, Rg(t));
+                _counted = false; _endHandled = false;
+                if (seek is { } s) engine.Seek(s);
+                if (IsPlaying) engine.Play(); else engine.Pause();
+                PreloadNext();
+                return;
+            }
+            catch (PowerBayException ex) { TrackFailed?.Invoke(t, ex.Message); }
+        }
+        else TrackFailed?.Invoke(t, task.Exception?.GetBaseException().Message ?? "no se pudo resolver el audio");
+        // Falló: la siguiente, como con un archivo ilegible.
+        if (Queue.MoveNext() && OpenCurrent()) { if (_pending is null) { if (IsPlaying) engine.Play(); else engine.Pause(); } }
+        else SetPlaying(false);
+    }
+
+    /// <summary>Ruta que entiende el core: la del archivo, o la URL directa (con sus cabeceras) de una pista remota ya resuelta.</summary>
+    private string PathFor(TrackRow t)
+    {
+        if (streams is not null && streams.IsRemote(t.Path) && streams.TryGetReady(t.Path, out var url, out var headers))
+        {
+            engine.SetHttpHeaders(headers);
+            return url;
+        }
+        return t.Path;
+    }
+
     private void PreloadNext()
     {
         _nextSerial = 0;
         if (Queue.PeekNext() is not { } n) { engine.ClearNext(); return; }
-        try { _nextSerial = engine.SetNext(n.Path, Start(n), n.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null, Rg(n)); }
+        if (streams is not null && streams.IsRemote(n.Path) && !streams.TryGetReady(n.Path, out _, out _))
+        {
+            engine.ClearNext();   // se precarga cuando termine de resolverse; si no llega a tiempo, Tick abre la pista al terminar la actual
+            if (_prefetch is not { } p || !ReferenceEquals(p.Track, n)) _prefetch = (n, streams.EnsureAsync(n.Path));
+            return;
+        }
+        try { _nextSerial = engine.SetNext(PathFor(n), Start(n), n.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null, Rg(n)); }
         catch (PowerBayException) { engine.ClearNext(); }   // Tick lo resuelve al terminar la actual
     }
 
@@ -161,7 +232,7 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
 
     private void SetPlaying(bool v)
     {
-        if (v) engine.Play(); else engine.Pause();
+        if (_pending is null) { if (v) engine.Play(); else engine.Pause(); }   // con la pista remota pendiente solo cambia la intención
         if (IsPlaying == v) return;
         IsPlaying = v;
         StateChanged?.Invoke();

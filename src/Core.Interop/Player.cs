@@ -24,6 +24,9 @@ public sealed unsafe class Player : IAudioEngine, IDspEngine, IOutputEngine, IVi
     }
 
     public static int AbiVersion => NativeCore.AbiVersion();
+    /// <summary>Cabeceras HTTP (una por línea "Nombre: valor") para abrir URLs remotas; null = las de FFmpeg. Global del proceso.</summary>
+    void IAudioEngine.SetHttpHeaders(string? headers) => SetHttpHeaders(headers);
+    public static void SetHttpHeaders(string? headers) => NativeCore.SetHttpHeaders(string.IsNullOrWhiteSpace(headers) ? null : string.Join("\r\n", headers.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) + "\r\n");
     public static int NativeBits => NativeCore.PointerBits();
     public static Version CoreVersion { get { var v = NativeCore.Version(); return new(v / 10000, v / 100 % 100, v % 100); } }
 

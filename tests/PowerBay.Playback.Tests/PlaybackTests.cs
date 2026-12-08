@@ -22,6 +22,8 @@ sealed class FakeEngine : IAudioEngine
         if (Broken.Contains(path)) throw new PowerBayException("no abre " + path, -1);
         LastNextRg = rg; NextPath = path; return NextSerial = ++Counter;
     }
+    public string? Headers;
+    public void SetHttpHeaders(string? headers) => Headers = headers;
     public void ClearNext() { NextPath = null; NextSerial = 0; }
     public void Play() => St = PlayerState.Playing;
     public void Pause() => St = PlayerState.Paused;
@@ -198,5 +200,100 @@ public class RestoreTests
         Assert.Equal([4, 2, 5, 1, 3], c.Queue.Items.Select(x => (int)x.Id));   // orden intacto
         Assert.True(c.Queue.Shuffle); Assert.Equal(RepeatMode.All, c.Queue.Repeat);
         Assert.Equal("t1.flac", e.NextPath);                                    // precarga la siguiente en el orden guardado
+    }
+}
+
+sealed class FakeStreams : IStreamSource
+{
+    public Dictionary<string, TaskCompletionSource> Gates = [];
+    public HashSet<string> Ready = [];
+    public int Ensures;
+    public bool IsRemote(string path) => path.StartsWith("pbstream://");
+    public bool TryGetReady(string path, out string url, out string? headers)
+    {
+        url = "https://cdn/" + path[11..]; headers = "User-Agent: x";
+        return Ready.Contains(path);
+    }
+    public Task EnsureAsync(string path)
+    {
+        Ensures++;
+        var g = Gates[path] = new TaskCompletionSource();
+        return g.Task.ContinueWith(t => { if (t.IsCompletedSuccessfully) Ready.Add(path); return t; }).Unwrap();
+    }
+    public void Finish(string path) => Gates[path].SetResult();
+    public void Fail(string path, string why) => Gates[path].SetException(new Exception(why));
+}
+
+public class RemoteTrackTests
+{
+    static TrackRow R(string id) => new(0, "pbstream://yt/" + id, id, "A", null, null, null, null, null, null, 180_000, "stream", 0, null, 2, null, 0, null, 0, 0, 0, 0, null, null, null, null);
+    static TrackRow L(int i) => new(i, $"t{i}.flac", $"Song {i}", "A", "B", null, null, null, i, 1, 180_000, "flac", 44100, 16, 2, null, 0, null, 0, 0, 1, 1, null, null, null, null);
+
+    [Fact]
+    public async Task Remote_track_opens_after_resolving_without_blocking_and_sets_headers()
+    {
+        var e = new FakeEngine(); var s = new FakeStreams(); var pc = new PlaybackController(e, null, s);
+        TrackRow? shown = null; pc.TrackChanged += t => shown = t;
+        pc.Play([R("a")]);
+        Assert.Equal("a", shown!.Title); Assert.Null(e.Path);          // mostrada, aún sin abrir
+        pc.Tick(); Assert.Null(e.Path);
+        s.Finish("pbstream://yt/a");
+        await Task.Delay(20); pc.Tick();
+        Assert.Equal("https://cdn/yt/a", e.Path); Assert.Equal("User-Agent: x", e.Headers);
+        Assert.Equal(PlayerState.Playing, e.St);
+    }
+
+    [Fact]
+    public async Task Pending_pauses_previous_audio_and_stays_paused_if_user_paused()
+    {
+        var e = new FakeEngine(); var s = new FakeStreams(); var pc = new PlaybackController(e, null, s);
+        pc.Play([L(1), R("a")]);
+        Assert.Equal(PlayerState.Playing, e.St);
+        pc.Next();
+        Assert.Equal(PlayerState.Paused, e.St);                          // no sigue sonando la anterior
+        pc.Toggle();                                                     // el usuario pausa mientras resuelve
+        Assert.Equal(PlayerState.Paused, e.St);
+        s.Finish("pbstream://yt/a"); await Task.Delay(20); pc.Tick();
+        Assert.Equal("https://cdn/yt/a", e.Path); Assert.Equal(PlayerState.Paused, e.St);
+    }
+
+    [Fact]
+    public async Task Failed_resolve_reports_and_skips_to_next()
+    {
+        var e = new FakeEngine(); var s = new FakeStreams(); var pc = new PlaybackController(e, null, s);
+        var errs = new List<string>(); pc.TrackFailed += (_, m) => errs.Add(m);
+        pc.Play([R("bad"), L(2)]);
+        s.Fail("pbstream://yt/bad", "sin audio"); await Task.Delay(20); pc.Tick();
+        Assert.Equal(["sin audio"], errs);
+        Assert.Equal("t2.flac", e.Path); Assert.Equal(PlayerState.Playing, e.St);
+    }
+
+    [Fact]
+    public async Task Next_remote_is_prefetched_and_preloaded_gapless()
+    {
+        var e = new FakeEngine(); var s = new FakeStreams(); var pc = new PlaybackController(e, null, s);
+        pc.Play([L(1), R("a")]);
+        Assert.Null(e.NextPath); Assert.Equal(1, s.Ensures);             // resolviendo la siguiente mientras suena la actual
+        s.Finish("pbstream://yt/a"); await Task.Delay(20); pc.Tick();
+        Assert.Equal("https://cdn/yt/a", e.NextPath);
+    }
+
+    [Fact]
+    public async Task Remote_tracks_are_not_recorded_as_plays()
+    {
+        var e = new FakeEngine(); var s = new FakeStreams(); var ids = new List<long>();
+        var pc = new PlaybackController(e, ids.Add, s);
+        pc.Play([R("a")]); s.Finish("pbstream://yt/a"); await Task.Delay(20); pc.Tick();
+        e.Pos = TimeSpan.FromSeconds(90); pc.Tick();
+        Assert.Empty(ids);
+    }
+
+    [Fact]
+    public async Task Restore_remote_applies_saved_position_once_resolved()
+    {
+        var e = new FakeEngine(); var s = new FakeStreams(); var pc = new PlaybackController(e, null, s);
+        pc.Restore([R("a")], 0, false, RepeatMode.Off, TimeSpan.FromSeconds(42));
+        s.Finish("pbstream://yt/a"); await Task.Delay(20); pc.Tick();
+        Assert.Equal(TimeSpan.FromSeconds(42), e.Pos); Assert.Equal(PlayerState.Paused, e.St);
     }
 }

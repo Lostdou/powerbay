@@ -19,6 +19,7 @@
     <ProjectReference Include="..\Core.Interop\Core.Interop.csproj" />
     <ProjectReference Include="..\PowerBay.Library\PowerBay.Library.csproj" />
     <ProjectReference Include="..\PowerBay.Playback\PowerBay.Playback.csproj" />
+    <ProjectReference Include="..\PowerBay.Streaming\PowerBay.Streaming.csproj" />
     <AvaloniaResource Include="Assets\icon.png" />
     <Content Include="..\..\data\autoeq\autoeq.db" Link="autoeq\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\data\presets\**\*.milk" Link="presets\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
