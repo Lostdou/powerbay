@@ -118,3 +118,6 @@ Sin sesión se ven los campos de credenciales; con sesión solo «Cerrar sesión
 Secretos: client secret y refresh tokens se guardan en la tabla `settings` cifrados con DPAPI (usuario de Windows); el Client ID va en claro. El login usa un receptor de redirect propio en 127.0.0.1 (socket, sin permisos de URL).
 Uso: con una cuenta conectada, «En línea» busca en ella (metadatos oficiales) y las listas aparecen en Menú ▸ Spotify / TIDAL; cada pista se resuelve con yt-dlp y suena con el DSP. Sin cuentas, «En línea» busca directo en YouTube.
 Límites conocidos: las pistas de TIDAL no traen carátula todavía; Spotify en modo desarrollo exige Premium al dueño de la app y 5 usuarios.
+
+### Decisión sobre TIDAL (2026-12-08): solo metadatos
+La documentación oficial (developer.tidal.com, API/SDK Overview) dice que el módulo Player del SDK es el único modo permitido para que terceros reproduzcan contenido de TIDAL (y solo previews; el Player existe para Web/Android/iOS, no para nuestro core). `/trackManifests` exige un nivel de acceso superior para pistas completas. Por eso en PowerBay TIDAL (y Spotify) aportan **solo metadatos y listas**; el audio sigue saliendo de yt-dlp. No se integran descargadores ni clientes que usen identidades o endpoints internos de apps oficiales.
