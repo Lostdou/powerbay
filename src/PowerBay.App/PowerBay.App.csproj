@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>PowerBay</AssemblyName>
     <Product>PowerBay</Product>
+    <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
