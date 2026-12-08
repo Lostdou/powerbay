@@ -82,3 +82,23 @@ Fuentes: [Web Playback SDK](https://developer.spotify.com/documentation/web-play
 [criterios de acceso extendido](https://developer.spotify.com/blog/2025-04-15-updating-the-criteria-for-web-api-extended-access),
 [cambio de feb 2026 (TechCrunch)](https://techcrunch.com/2026/02/06/spotify-changes-developer-mode-api-to-require-premium-accounts-limits-test-users/),
 [TIDAL SDK](https://github.com/tidal-music/tidal-sdk), [resumen de la API de TIDAL (secundaria)](https://github.com/api-evangelist/tidal).
+
+## Decisión final: metadatos oficiales + yt-dlp + nuestro core (implementado)
+
+Spotify/Tidal solo aportan **qué canción es** (artista, título, duración, ISRC); el audio se busca en YouTube con yt-dlp y entra por el mismo core que un archivo
+local, así que EQ, tono, espacio, reverb, tempo y visualizador funcionan igual. Nada se descarga: yt-dlp devuelve una URL directa y FFmpeg la lee por HTTPS.
+
+```
+API oficial (Spotify/Tidal) -> RemoteTrack{artista,título,duración,ISRC}
+   -> yt-dlp ytsearch -> StreamMatcher (duración, canal "- Topic", título, sin live/cover/remix) -> id de video
+   -> yt-dlp -J -f bestaudio -> URL directa + cabeceras (caduca: se re-resuelve)
+   -> powerbay_set_http_headers + powerbay_open(url) -> DSP -> salida
+```
+
+Piezas (todas con tests): `PowerBay.Streaming` (RemoteTrack, StreamMatcher, YtDlp, StreamResolver), `core` (apertura http/https con reconexión, ABI 10),
+`PlaybackController` (pista remota pendiente sin bloquear la UI, prefetch de la siguiente para gapless, no cuenta reproducciones de pistas fuera de la biblioteca)
+y `OnlineService` en la app (botón «En línea» de la búsqueda = YouTube directo, servicio `yt`, sin matching).
+
+Límites conocidos: la coincidencia es heurística (puede caer una versión distinta; se guarda el video elegido por pista); el audio es el de YouTube (Opus/AAC ~128-160 kbps),
+no el lossless de Tidal; yt-dlp se rompe cuando YouTube cambia y hay que actualizarlo; las pistas en línea no se guardan en la cola restaurada; la API de Spotify en modo
+desarrollo (feb 2026) pide Premium, 5 usuarios, y `/playlists/{id}/items` solo para listas propias o colaborativas; Tidal v2 (openapi.tidal.com/v2, OAuth PKCE en login.tidal.com) sin verificar contra la doc oficial.
