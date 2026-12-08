@@ -36,8 +36,8 @@ public sealed class OnlineService : IStreamSource
         url = s.Url; headers = s.Headers; return true;
     }
 
-    public Task EnsureAsync(string path) =>
-        Lookup(path) is { } t ? Resolver.ResolveAsync(t) : Task.FromException(new YtDlpException("pista en línea desconocida"));
+    public async Task EnsureAsync(string path) =>
+        await Resolver.ResolveAsync(Lookup(path) ?? throw new YtDlpException("pista en línea desconocida"));
 
     private RemoteTrack? Lookup(string path) =>
         RemoteTrack.ParseUri(path) is var (svc, id) && _known.TryGetValue($"{svc}:{id}", out var t) ? t : null;

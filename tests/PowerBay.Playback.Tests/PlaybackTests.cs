@@ -214,9 +214,11 @@ sealed class FakeStreams : IStreamSource
         url = "https://cdn/" + path[11..]; headers = "User-Agent: x";
         return Ready.Contains(path);
     }
+    public string? ThrowSync;   // simula una fuente que falla antes de devolver la tarea
     public Task EnsureAsync(string path)
     {
         Ensures++;
+        if (ThrowSync is { } m) throw new InvalidOperationException(m);
         var g = Gates[path] = new TaskCompletionSource();
         return g.Task.ContinueWith(t => { if (t.IsCompletedSuccessfully) Ready.Add(path); return t; }).Unwrap();
     }
@@ -266,6 +268,17 @@ public class RemoteTrackTests
         s.Fail("pbstream://yt/bad", "sin audio"); await Task.Delay(20); pc.Tick();
         Assert.Equal(["sin audio"], errs);
         Assert.Equal("t2.flac", e.Path); Assert.Equal(PlayerState.Playing, e.St);
+    }
+
+    [Fact]
+    public void Synchronous_source_failure_is_reported_instead_of_crashing()
+    {
+        var e = new FakeEngine(); var s = new FakeStreams { ThrowSync = "falta yt-dlp" }; var pc = new PlaybackController(e, null, s);
+        var errs = new List<string>(); pc.TrackFailed += (_, m) => errs.Add(m);
+        pc.Play([R("a"), L(2)]);
+        pc.Tick();
+        Assert.Equal(["falta yt-dlp"], errs);
+        Assert.Equal("t2.flac", e.Path);
     }
 
     [Fact]

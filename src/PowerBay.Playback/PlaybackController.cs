@@ -152,7 +152,7 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
             {
                 // Sin URL aún: pausa lo anterior, muestra la pista y resuelve en segundo plano.
                 engine.Pause();
-                _pending = (t, streams.EnsureAsync(t.Path), null);
+                _pending = (t, Ensure(streams, t.Path), null);
                 _counted = false; _endHandled = false;
                 TrackChanged?.Invoke(t);
                 return true;
@@ -219,11 +219,17 @@ public sealed class PlaybackController(IAudioEngine engine, Action<long>? record
         if (streams is not null && streams.IsRemote(n.Path) && !streams.TryGetReady(n.Path, out _, out _))
         {
             engine.ClearNext();   // se precarga cuando termine de resolverse; si no llega a tiempo, Tick abre la pista al terminar la actual
-            if (_prefetch is not { } p || !ReferenceEquals(p.Track, n)) _prefetch = (n, streams.EnsureAsync(n.Path));
+            if (_prefetch is not { } p || !ReferenceEquals(p.Track, n)) _prefetch = (n, Ensure(streams, n.Path));
             return;
         }
         try { _nextSerial = engine.SetNext(PathFor(n), Start(n), n.CueEndMs is { } e ? TimeSpan.FromMilliseconds(e) : null, Rg(n)); }
         catch (PowerBayException) { engine.ClearNext(); }   // Tick lo resuelve al terminar la actual
+    }
+
+    /// <summary>Una excepción síncrona de la fuente (p. ej. falta yt-dlp) es un fallo más de la pista, no un cierre de la app.</summary>
+    private static Task Ensure(IStreamSource s, string path)
+    {
+        try { return s.EnsureAsync(path); } catch (Exception ex) { return Task.FromException(ex); }
     }
 
     private static ReplayGainTags? Rg(TrackRow t) => ReplayGainTags.From(t.RgTrackGainDb, t.RgTrackPeak, t.RgAlbumGainDb, t.RgAlbumPeak);

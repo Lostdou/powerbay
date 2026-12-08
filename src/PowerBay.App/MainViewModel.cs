@@ -617,7 +617,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         NowRating = t is null ? 0 : RatingOf(t);
         NowTitle = t?.Title ?? "Nada en reproducción";
         NowArtist = t is null ? "" : string.Join(" - ", new[] { t.Artist, t.Album }.Where(s => !string.IsNullOrEmpty(s)));
-        NowFormat = t is null ? "" : string.Join("  ", new[] { $"{t.SampleRate / 1000.0:0.#} KHZ", t.BitrateKbps is { } k ? $"{k} KBPS" : null, t.Codec.ToUpperInvariant() }.Where(x => x is not null));
+        NowFormat = t is null ? "" : string.Join("  ", new[] { t.SampleRate > 0 ? $"{t.SampleRate / 1000.0:0.#} KHZ" : null, t.BitrateKbps is { } k ? $"{k} KBPS" : null, t.Codec.ToUpperInvariant() }.Where(x => x is not null));
         IsPlaying = _pc?.IsPlaying ?? false;
         Lyrics.SetTrack(t);
         var wgen = _coverGen + 1;   // misma generación que usará la carátula
