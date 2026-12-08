@@ -10,29 +10,9 @@
 ![.NET 10](https://img.shields.io/badge/.NET-10-512bd4?style=flat-square)
 ![C++20](https://img.shields.io/badge/core-C%2B%2B20-00599c?style=flat-square)
 
-[Showcase](#showcase) | [Inicio rápido](#inicio-rápido) | [Cómo funciona](#cómo-funciona) | [Configuración](#configuración) | [Preguntas frecuentes](#preguntas-frecuentes) | [Desarrollo](#desarrollo)
+[Inicio rápido](#inicio-rápido) | [Showcase](#showcase) | [Cómo funciona](#cómo-funciona) | [Configuración](#configuración) | [Preguntas frecuentes](#preguntas-frecuentes) | [Desarrollo](#desarrollo)
 
 </div>
-
-## Showcase
-
-<table>
-  <tr>
-    <td width="50%"><img src="docs/media/eq.png" alt="Pestaña Sonido: preamp y diez bandas con faders"><br><sub><b>Sonido.</b> Preamp, diez bandas, tono, limitador, reverb y presets AutoEq.</sub></td>
-    <td width="50%"><img src="docs/media/menu.png" alt="Menú con letras, visualizador, apariencia, Spotify, TIDAL y cuentas"><br><sub><b>Menú.</b> Letras, visualizador, apariencia y tus cuentas en línea.</sub></td>
-  </tr>
-  <tr>
-    <td colspan="2"><img src="docs/media/accounts.png" alt="Menú Cuentas con los campos de Spotify y TIDAL vacíos"><br><sub><b>Cuentas.</b> Pegás tus credenciales, la app las valida y después solo queda «Cerrar sesión».</sub></td>
-  </tr>
-</table>
-
-- **Biblioteca local.** MP3, FLAC, OGG, Opus, M4A, WAV, WavPack y APE. Etiquetas con TagLib, portadas con caché, listas de reproducción, cola editable y editor de etiquetas.
-- **Sonido.** Ecualizador paramétrico con preamp, tono, espacio y reverb, limitador, ReplayGain, crossfade, gapless y cambio de tempo sin cambiar el tono. Importás curvas `.txt` de AutoEq o elegís una del catálogo.
-- **Salida hi-res.** WASAPI compartido o exclusivo, remuestreo con soxr y dither solo cuando la señal se procesó. Sin procesar, la salida es idéntica al archivo.
-- **Visualizador.** projectM con presets MilkDrop, o el espectro dibujado a mano.
-- **Letras y marcadores.** Letras LRC sincronizadas y marcadores dentro de la pista.
-- **En línea.** Búsqueda y listas de Spotify y TIDAL con metadatos oficiales. El audio se resuelve aparte y pasa por el mismo motor y el mismo ecualizador.
-- **Windows de verdad.** Teclas multimedia, SMTC, bandeja y temas Oscuro, AMOLED y Claro con acentos.
 
 ## Inicio rápido
 
@@ -43,6 +23,27 @@ Necesitás Windows 10 (1809) o posterior. La build ya trae el runtime de .NET: n
 3. Doble clic en una canción de **Canciones**. Con la pestaña **Sonido** ajustás el ecualizador mientras suena.
 
 Para reproducir música en línea hace falta `yt-dlp` (ver [Configuración](#configuración)). Sin él, la biblioteca local funciona igual y una pista en línea falla sola, sin cerrar la app.
+
+## Showcase
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/player.png" alt="Reproductor con portada, forma de onda como barra de búsqueda y calidad real del archivo"><br><sub><b>Reproductor.</b> Portada, forma de onda como barra de búsqueda y calidad real del archivo.</sub></td>
+    <td width="50%"><img src="docs/media/eq.png" alt="Pestaña Sonido: preamp y diez bandas con faders"><br><sub><b>Sonido.</b> Preamp, diez bandas, tono, limitador, reverb y presets AutoEq.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/media/menu.png" alt="Menú con letras, visualizador, apariencia, Spotify, TIDAL y cuentas"><br><sub><b>Menú.</b> Letras, visualizador, apariencia y tus cuentas en línea.</sub></td>
+    <td width="50%"><img src="docs/media/accounts.png" alt="Menú Cuentas con los campos de Spotify y TIDAL vacíos"><br><sub><b>Cuentas.</b> Pegás tus credenciales, la app las valida y después solo queda «Cerrar sesión».</sub></td>
+  </tr>
+</table>
+
+- **Biblioteca local.** MP3, FLAC, OGG, Opus, M4A, WAV, WavPack y APE. Etiquetas con TagLib, portadas con caché, listas de reproducción, cola editable y editor de etiquetas.
+- **Sonido.** Ecualizador paramétrico con preamp, tono, espacio y reverb, limitador, ReplayGain, crossfade, gapless y cambio de tempo sin cambiar el tono. Importás curvas `.txt` de AutoEq o elegís una del catálogo.
+- **Salida hi-res.** WASAPI compartido o exclusivo, remuestreo con soxr y dither solo cuando la señal se procesó. Sin procesar, la salida es idéntica al archivo.
+- **Visualizador.** projectM con presets MilkDrop, o el espectro dibujado a mano.
+- **Letras y marcadores.** Letras LRC sincronizadas y marcadores dentro de la pista.
+- **En línea.** Búsqueda y listas de Spotify y TIDAL con metadatos oficiales. El audio se resuelve aparte y pasa por el mismo motor y el mismo ecualizador.
+- **Windows de verdad.** Teclas multimedia, SMTC, bandeja y temas Oscuro, AMOLED y Claro con acentos.
 
 ## Cómo funciona
 
