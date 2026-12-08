@@ -69,7 +69,9 @@ jobs:
             exit 0
           }
           $pfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          # Los secretos cargados desde PowerShell 5.1 pueden traer BOM, bytes nulos o saltos de línea: se dejan solo los caracteres base64
+          $b64 = $env:PFX_B64 -replace '[^A-Za-z0-9+/=]', ''
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($b64))
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
             Sort-Object FullName | Select-Object -Last 1 -ExpandProperty FullName
           $wrapper = Join-Path $env:RUNNER_TEMP 'sign.cmd'
@@ -91,6 +93,7 @@ jobs:
         env:
           PFX_PWD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
         run: |
+          $env:PFX_PWD = $env:PFX_PWD -replace '[^!-~]', ''
           foreach ($f in 'publish\PowerBay.exe', 'publish\powerbaycore.dll') {
             & $env:SIGN_WRAPPER $f
             if ($LASTEXITCODE -ne 0) { throw "No se pudo firmar $f" }
@@ -101,6 +104,7 @@ jobs:
         env:
           PFX_PWD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
         run: |
+          $env:PFX_PWD = $env:PFX_PWD -replace '[^!-~]', ''
           $version = $env:TAG.TrimStart('v')
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
@@ -127,6 +131,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PFX_PWD: ${{ secrets.CODESIGN_PFX_PASSWORD }}
         run: |
+          $env:PFX_PWD = $env:PFX_PWD -replace '[^!-~]', ''
           $version = $env:TAG.TrimStart('v')
           $installer = Get-ChildItem dist\PowerBay-*-setup.exe | Select-Object -First 1
           @(
