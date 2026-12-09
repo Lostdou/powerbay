@@ -35,7 +35,7 @@ A música online usa o `yt-dlp`, que o instalador deixa em `tools\` (veja [Confi
   </tr>
   <tr>
     <td width="50%"><img src="docs/media/menu.png" alt="Menu com letras, visualizador, aparência, Spotify, TIDAL e contas"><br><sub><b>Menu.</b> Letras, visualizador, aparência e as suas contas online.</sub></td>
-    <td width="50%"><img src="docs/media/accounts.png" alt="Menu Contas com os campos do Spotify e do TIDAL vazios"><br><sub><b>Contas.</b> Você cola as suas credenciais, o app as valida e depois só resta «Sair».</sub></td>
+    <td width="50%"><img src="docs/media/accounts.png" alt="Menu Contas com os campos do Spotify e do TIDAL vazios"><br><sub><b>Contas.</b> Você cola as suas credenciais, o app as valida e depois ficam «Ver minhas playlists» e «Sair».</sub></td>
   </tr>
 </table>
 

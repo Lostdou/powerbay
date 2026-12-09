@@ -35,7 +35,7 @@ La música en línea usa `yt-dlp`, que el instalador deja en `tools\` (ver [Conf
   </tr>
   <tr>
     <td width="50%"><img src="docs/media/menu.png" alt="Menú con letras, visualizador, apariencia, Spotify, TIDAL y cuentas"><br><sub><b>Menú.</b> Letras, visualizador, apariencia y tus cuentas en línea.</sub></td>
-    <td width="50%"><img src="docs/media/accounts.png" alt="Menú Cuentas con los campos de Spotify y TIDAL vacíos"><br><sub><b>Cuentas.</b> Pegás tus credenciales, la app las valida y después solo queda «Cerrar sesión».</sub></td>
+    <td width="50%"><img src="docs/media/accounts.png" alt="Menú Cuentas con los campos de Spotify y TIDAL vacíos"><br><sub><b>Cuentas.</b> Pegás tus credenciales, la app las valida y después quedan «Ver mis listas» y «Cerrar sesión».</sub></td>
   </tr>
 </table>
 

@@ -15,9 +15,10 @@ public enum Section { Songs, Albums, Artists, Genres, Years, Composers, Folders,
 public sealed record NavItem(Section Section, string Name);
 
 /// <summary>Entrada de la pantalla Biblioteca: sección, icono (Segoe MDL2) y color del círculo.</summary>
-public sealed record Category(NavItem Nav, string Glyph, string Color)
+public sealed record Category(NavItem Nav, string Glyph, string Color, string? Label = null)
 {
-    public string Name => Nav.Name;
+    /// <summary>Texto de la fila; por defecto, el título de la sección (que también encabeza su página).</summary>
+    public string Name => Label ?? Nav.Name;
     public Avalonia.Media.IBrush Brush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(Color));
 }
 
@@ -80,12 +81,30 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         new(N(Section.Composers), "", "#B5C95A"), new(N(Section.Playlists), "", "#D8805A"),
         new(N(Section.MostPlayed), "", "#D8C25A"), new(N(Section.TopRated), "", "#E0707A"),
     ];
-    /// <summary>Entradas de la pestaña "Menú" (todo lo que no es biblioteca ni sonido).</summary>
-    public IReadOnlyList<Category> MenuItems => field ??=
+    /// <summary>Entradas fijas de la pestaña "Menú" (todo lo que no es biblioteca ni sonido).</summary>
+    private IReadOnlyList<Category> MenuFixed => field ??=
     [
         new(N(Section.Lyrics), "", "#6E7FD8"), new(N(Section.Visualizer), "", "#58B3A0"), new(N(Section.Appearance), "", "#D8A24E"),
-        new(N(Section.Spotify), "\uE8D6", "#58C46E"), new(N(Section.Tidal), "\uE8D6", "#5AB4D8"), new(N(Section.Accounts), "\uE77B", "#B5C95A"),
+        new(N(Section.Accounts), "\uE77B", "#B5C95A", Loc.T("Cuentas (Spotify, TIDAL)")),
     ];
+    /// <summary>Listas de Spotify y TIDAL: fila en el menú solo con la cuenta conectada (sin sesión, su página solo llevaba a Cuentas).</summary>
+    private IReadOnlyList<Category> RemoteCategories => field ??=
+    [
+        new(N(Section.Spotify), "\uE8D6", "#58C46E"), new(N(Section.Tidal), "\uE8D6", "#5AB4D8"),
+    ];
+    /// <summary>Menú visible: letras, visualizador y apariencia; Spotify y TIDAL si están conectados; Cuentas al final.</summary>
+    public ObservableCollection<Category> MenuItems { get; } = [];
+
+    private void RebuildMenu()
+    {
+        bool Connected(Category c) => c.Nav.Section == Section.Tidal ? Accounts.Tidal.Connected : Accounts.Spotify.Connected;
+        var items = MenuFixed.Where(c => c.Nav.Section != Section.Accounts)
+            .Concat(RemoteCategories.Where(Connected))
+            .Concat(MenuFixed.Where(c => c.Nav.Section == Section.Accounts)).ToList();
+        if (items.SequenceEqual(MenuItems)) return;
+        MenuItems.Clear();
+        foreach (var c in items) MenuItems.Add(c);
+    }
     public ObservableCollection<TrackItem> Tracks { get; } = [];
     public ObservableCollection<GroupRow> Groups { get; } = [];
     public ObservableCollection<TrackItem> Queue { get; } = [];
@@ -221,6 +240,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _settings = new SettingsStore(db);
         Online = new OnlineService(() => _settings.Get("ytdlp.path"));
         Accounts = new AccountsViewModel(_settings);
+        // la sesión se restaura en segundo plano: el menú suma o quita Spotify/TIDAL cuando cambia la conexión
+        foreach (var a in Accounts.Items)
+            a.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(AccountViewModel.Connected)) Dispatcher.UIThread.Post(RebuildMenu); };
+        RebuildMenu();
         CoverCache.RemoteCover = Online.CoverAsync;
         _playlists = new PlaylistStore(db, _repo);
         Lyrics = new LyricsViewModel(_playlists);
@@ -334,7 +357,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void LoadSection(Section s)
     {
         ShowHome = false; ShowMenu = false;
-        var cat = Categories.Concat(MenuItems).FirstOrDefault(c => c.Nav.Section == s);
+        var cat = Categories.Concat(MenuFixed).Concat(RemoteCategories).FirstOrDefault(c => c.Nav.Section == s);
         HeaderGlyph = cat?.Glyph ?? (s == Section.Sound ? "" : ""); HeaderColor = cat?.Color ?? (s == Section.Sound ? "#3DDC3D" : "#6E7FD8");
         Tab = s switch { Section.Sound => 1, Section.Lyrics or Section.Visualizer or Section.Appearance or Section.Accounts or Section.Spotify or Section.Tidal => 3, _ => 0 };
         ShowAppearance = s == Section.Appearance;
@@ -366,6 +389,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     // ---- Spotify / TIDAL: listas de la cuenta ----
     private IReadOnlyList<RemoteList> _remoteLists = [];
     private IMusicService? ServiceOf(Section? s) => s switch { Section.Spotify => Accounts.Spotify.Service, Section.Tidal => Accounts.Tidal.Service, _ => null };
+
+    /// <summary>"Ver mis listas" de una cuenta conectada, desde Cuentas.</summary>
+    [RelayCommand] private void OpenAccountLists(AccountViewModel a) => SelectedNav = N(a is TidalAccount ? Section.Tidal : Section.Spotify);
 
     private async Task LoadRemoteLists(Section s)
     {
