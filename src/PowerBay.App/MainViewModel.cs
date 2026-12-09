@@ -415,6 +415,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (ServiceOf(s) is not { } svc || g.Id < 0 || g.Id >= _remoteLists.Count) return;
         var list = _remoteLists[(int)g.Id];
         Header = list.Name; CanGoBack = true; ShowPlaylistTools = false;
+        // la vista se vacía mientras carga: si debajo seguían las listas, parecía que el doble clic no había hecho nada
+        Tracks.Clear(); ShowGroups = false; IsEmpty = false;
         Status = Loc.F("Cargando «{0}»…", list.Name);
         try
         {

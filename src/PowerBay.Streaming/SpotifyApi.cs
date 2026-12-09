@@ -83,14 +83,23 @@ public sealed class SpotifyApi(HttpClient http) : IMusicService
 
     private async Task<JsonDocument> GetAsync(string pathOrUrl, CancellationToken ct)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Get, pathOrUrl.StartsWith("http") ? pathOrUrl : Api + pathOrUrl);
-        req.Headers.Authorization = new("Bearer", await AccessAsync(ct));
-        using var res = await http.SendAsync(req, ct);
-        var json = await res.Content.ReadAsStringAsync(ct);
-        if (res.StatusCode == System.Net.HttpStatusCode.Forbidden && pathOrUrl.Contains("/items"))
-            throw new ServiceException("Spotify solo deja leer las listas que son tuyas o colaborativas.");
-        if (!res.IsSuccessStatusCode) throw new ServiceException("Spotify: " + OAuth.ErrorText(json, (int)res.StatusCode));
-        return JsonDocument.Parse(json);
+        for (var attempt = 1; ; attempt++)
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, pathOrUrl.StartsWith("http") ? pathOrUrl : Api + pathOrUrl);
+            req.Headers.Authorization = new("Bearer", await AccessAsync(ct));
+            using var res = await http.SendAsync(req, ct);
+            // con varias páginas a la vez Spotify puede frenar (429): se espera lo que pide, hasta 10 s, y se reintenta
+            if (res.StatusCode == System.Net.HttpStatusCode.TooManyRequests && attempt < 3)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Min(res.Headers.RetryAfter?.Delta?.TotalSeconds ?? 1, 10)), ct);
+                continue;
+            }
+            var json = await res.Content.ReadAsStringAsync(ct);
+            if (res.StatusCode == System.Net.HttpStatusCode.Forbidden && pathOrUrl.Contains("/items"))
+                throw new ServiceException("Spotify solo deja leer las listas que son tuyas o colaborativas.");
+            if (!res.IsSuccessStatusCode) throw new ServiceException("Spotify: " + OAuth.ErrorText(json, (int)res.StatusCode));
+            return JsonDocument.Parse(json);
+        }
     }
 
     /// <summary>Nombre del usuario conectado (valida de paso la sesión).</summary>
@@ -138,20 +147,33 @@ public sealed class SpotifyApi(HttpClient http) : IMusicService
         return res;
     }
 
+    // Hasta 1000 pistas por lista, en páginas de 50 pedidas de a 4 a la vez. Una por una, las 823 "me gusta" de una cuenta real
+    // tardaban ~13 s (~750 ms por página) y la lista parecía no cargar nunca; de a 4 bajan a unos pocos segundos.
+    private const int PageSize = 50, MaxListTracks = 1000, PagesAtOnce = 4;
+
     public async Task<IReadOnlyList<RemoteTrack>> ListTracksAsync(string listId, CancellationToken ct = default)
     {
+        string Page(int offset) => listId == "liked" ? $"/me/tracks?limit={PageSize}&offset={offset}"
+            : $"/playlists/{Uri.EscapeDataString(listId)}/items?limit={PageSize}&offset={offset}&additional_types=track";
+        using var first = await GetAsync(Page(0), ct);
+        // el total de la primera página dice cuántas faltan; cada una va a su casillero para conservar el orden de la lista
+        var total = first.RootElement.TryGetProperty("total", out var tt) && tt.ValueKind == JsonValueKind.Number ? Math.Min(tt.GetInt32(), MaxListTracks) : 0;
+        var pages = new List<RemoteTrack>[Math.Max(1, (total + PageSize - 1) / PageSize)];
+        pages[0] = PageTracks(first.RootElement);
+        await Parallel.ForEachAsync(Enumerable.Range(1, pages.Length - 1), new ParallelOptions { MaxDegreeOfParallelism = PagesAtOnce, CancellationToken = ct },
+            async (i, c) => { using var d = await GetAsync(Page(i * PageSize), c); pages[i] = PageTracks(d.RootElement); });
+        return pages.SelectMany(p => p).ToList();
+    }
+
+    private static List<RemoteTrack> PageTracks(JsonElement page)
+    {
         var res = new List<RemoteTrack>();
-        var next = listId == "liked" ? "/me/tracks?limit=50" : $"/playlists/{Uri.EscapeDataString(listId)}/items?limit=50&additional_types=track";
-        while (next is not null && res.Count < 1000)
+        if (!page.TryGetProperty("items", out var items) || items.ValueKind != JsonValueKind.Array) return res;
+        foreach (var e in items.EnumerateArray())
         {
-            using var d = await GetAsync(next, ct);
-            foreach (var e in d.RootElement.GetProperty("items").EnumerateArray())
-            {
-                // /me/tracks y las listas viejas: {"track":{..}}; /playlists/{id}/items: {"item":{..}}
-                var t = e.TryGetProperty("item", out var i) && i.ValueKind == JsonValueKind.Object ? i : e.TryGetProperty("track", out var tr) ? tr : default;
-                if (t.ValueKind == JsonValueKind.Object && ParseTrack(t) is { } rt) res.Add(rt);
-            }
-            next = d.RootElement.TryGetProperty("next", out var nx) && nx.ValueKind == JsonValueKind.String ? nx.GetString() : null;
+            // /me/tracks y las listas viejas: {"track":{..}}; /playlists/{id}/items: {"item":{..}}
+            var t = e.TryGetProperty("item", out var i) && i.ValueKind == JsonValueKind.Object ? i : e.TryGetProperty("track", out var tr) ? tr : default;
+            if (t.ValueKind == JsonValueKind.Object && ParseTrack(t) is { } rt) res.Add(rt);
         }
         return res;
     }

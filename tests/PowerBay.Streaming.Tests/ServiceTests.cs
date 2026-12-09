@@ -60,7 +60,7 @@ sealed class Canned(Func<HttpRequestMessage, string, (HttpStatusCode, string)> r
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
     {
         var body = r.Content is null ? "" : await r.Content.ReadAsStringAsync(ct);
-        Seen.Add($"{r.Method} {r.RequestUri!.AbsoluteUri}");
+        lock (Seen) Seen.Add($"{r.Method} {r.RequestUri!.AbsoluteUri}");   // las páginas de una lista llegan en paralelo
         var (code, json) = reply(r, body);
         return new HttpResponseMessage(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
     }
@@ -116,6 +116,38 @@ public class SpotifyTests
         var tracks = await api.ListTracksAsync("p1");
         Assert.Single(tracks);
         Assert.Contains(h.Seen, s => s.Contains("grant_type") || s.Contains("/api/token"));
+    }
+
+    [Fact]
+    public async Task ReadsEveryPageOfLikedSongsInOrder()
+    {
+        // 120 canciones guardadas: 3 páginas de 50 (la última con 20), pedidas a la vez y devueltas en el orden de la lista
+        var h = new Canned((r, _) =>
+        {
+            var u = r.RequestUri!;
+            if (u.AbsolutePath.EndsWith("/api/token")) return (HttpStatusCode.OK, """{"access_token":"a","expires_in":3600}""");
+            Assert.Equal("/v1/me/tracks", u.AbsolutePath);
+            var q = System.Web.HttpUtility.ParseQueryString(u.Query);
+            var offset = int.Parse(q["offset"]!);
+            var items = Enumerable.Range(offset, Math.Min(50, 120 - offset)).Select(n => "{\"added_at\":\"2026-01-01T00:00:00Z\",\"track\":{\"id\":\"t" + n + "\",\"name\":\"n" + n + "\",\"type\":\"track\"}}");
+            return (HttpStatusCode.OK, "{\"items\":[" + string.Join(",", items) + "],\"total\":120,\"limit\":50,\"offset\":" + offset + "}");
+        });
+        var api = new SpotifyApi(new HttpClient(h)); api.Configure("id", "secret", "r");
+        var tracks = await api.ListTracksAsync("liked");
+        Assert.Equal(Enumerable.Range(0, 120).Select(n => $"t{n}"), tracks.Select(t => t.Id));
+        Assert.Equal(3, h.Seen.Count(s => s.Contains("/me/tracks")));
+    }
+
+    [Fact]
+    public async Task RetriesWhenSpotifyAsksToSlowDown()
+    {
+        var calls = 0;
+        var h = new Canned((r, _) => r.RequestUri!.AbsolutePath.EndsWith("/api/token") ? (HttpStatusCode.OK, """{"access_token":"a","expires_in":3600}""")
+            : Interlocked.Increment(ref calls) == 1 ? (HttpStatusCode.TooManyRequests, "{}")
+            : (HttpStatusCode.OK, "{\"items\":[{\"track\":" + Track + "}],\"total\":1}"));
+        var api = new SpotifyApi(new HttpClient(h)); api.Configure("id", "secret", "r");
+        Assert.Single(await api.ListTracksAsync("liked"));
+        Assert.Equal(2, calls);
     }
 
     [Fact]
