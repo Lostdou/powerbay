@@ -46,6 +46,52 @@ public partial class MainWindow : Window
         AlphaBar.AddHandler(PointerPressedEvent, OnAlpha, RoutingStrategies.Bubble, handledEventsToo: true);
         AlphaBar.AddHandler(PointerMovedEvent, (s, e) => { if (e.GetCurrentPoint(AlphaBar).Properties.IsLeftButtonPressed) OnAlpha(s, e); }, RoutingStrategies.Bubble, handledEventsToo: true);
         DataContextChanged += (_, _) => { if (DataContext is MainViewModel m) m.FocusSearchRequested += () => { SearchBox.Focus(); SearchBox.SelectAll(); }; };
+        SizeChanged += (_, _) => { UpdateQueueLayout(); UpdatePlayerDensity(); };
+        Opened += (_, _) => FitToScreen();
+    }
+
+    // Ancho que la ventana mínima (960) le deja al contenido sin cola: la cola acoplada nunca lo achica más.
+    private const double MinContentWidth = 520;
+
+    // Con espacio, la cola es una columna propia a todo el alto; si no, flota sobre la página (sin tapar la barra de pestañas).
+    private void UpdateQueueLayout()
+    {
+        var overlay = ClientSize.Width - RootGrid.ColumnDefinitions[0].Width.Value - QueuePanel.Width < MinContentWidth;
+        Grid.SetColumn(QueuePanel, overlay ? 0 : 1);
+        Grid.SetRowSpan(QueuePanel, overlay ? 1 : 2);
+        QueuePanel.HorizontalAlignment = overlay ? Avalonia.Layout.HorizontalAlignment.Right : Avalonia.Layout.HorizontalAlignment.Stretch;
+        QueuePanel.CornerRadius = overlay ? new Avalonia.CornerRadius(0, 0, 0, 24) : default;
+        QueuePanel.BoxShadow = overlay ? Avalonia.Media.BoxShadows.Parse("-12 0 40 0 #80000000") : default;
+    }
+
+    // Por debajo de este alto de cliente, la forma de onda y el transporte se compactan para dejarle lugar a la portada.
+    private const double CompactPlayerHeight = 720;
+
+    private void UpdatePlayerDensity()
+    {
+        var compact = ClientSize.Height < CompactPlayerHeight;
+        WaveBlock.Height = compact ? 120 : 168;
+        Wave.Height = compact ? 84 : 120;
+        // escala visual alrededor del centro: los botones siguen centrados sobre la onda y el clic respeta la escala
+        Transport.RenderTransform = compact ? new Avalonia.Media.ScaleTransform(0.74, 0.74) : null;
+    }
+
+    // El tamaño de diseño (1240×780) no entra en pantallas chicas o con escalado alto (p. ej. 1080p al 150 %):
+    // al abrir, se ajusta al área de trabajo del monitor y se centra, para que nada quede bajo la barra de tareas.
+    private void FitToScreen()
+    {
+        if (Screens.ScreenFromWindow(this) is not { } screen || FrameSize is not { } frame) return;
+        var area = screen.WorkingArea.ToRect(screen.Scaling);
+        var chromeW = frame.Width - ClientSize.Width;   // bordes y barra de título
+        var chromeH = frame.Height - ClientSize.Height;
+        var maxW = area.Width - chromeW;
+        var maxH = area.Height - chromeH;
+        if (Width <= maxW && Height <= maxH) return;
+        Width = Math.Max(MinWidth, Math.Min(Width, maxW));
+        Height = Math.Max(MinHeight, Math.Min(Height, maxH));
+        var left = area.X + Math.Max(0, (area.Width - (Width + chromeW)) / 2);
+        var top = area.Y + Math.Max(0, (area.Height - (Height + chromeH)) / 2);
+        Position = new Avalonia.PixelPoint((int)(left * screen.Scaling), (int)(top * screen.Scaling));
     }
 
     // Índice A–Z: salta a la primera fila cuyo nombre empieza por la letra (o a un dígito/símbolo para "#").
