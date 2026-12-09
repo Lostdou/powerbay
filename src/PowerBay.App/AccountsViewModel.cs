@@ -76,7 +76,10 @@ public abstract partial class AccountViewModel : ObservableObject
         Message = Loc.T("La sesión venció; volvé a conectar.");
     });
 
-    /// <summary>Al abrir la app: si quedó una sesión guardada, la retoma y verifica en segundo plano.</summary>
+    /// <summary>
+    /// Al abrir la app: si quedó una sesión guardada, la retoma y verifica en segundo plano. Solo se borra si el servicio la rechaza:
+    /// sin conexión, o con el servicio caído, queda guardada y se vuelve a probar sola cada vez más espaciado (hasta 1 min) hasta que conecte o se cancele.
+    /// </summary>
     public async Task RestoreAsync()
     {
         var id = _s.Get($"{_key}.clientId") ?? "";
@@ -86,14 +89,30 @@ public abstract partial class AccountViewModel : ObservableObject
         if (id.Length == 0 || refresh is null || (NeedsSecret && secret.Length == 0)) return;
         Apply(id, secret, refresh);
         Busy = true; Message = Loc.T("Comprobando la sesión…");
+        using var cts = _cts = new CancellationTokenSource();   // "Cancelar" deja de reintentar
+        var ct = cts.Token;
         try
         {
-            User = await WhoAsync(CancellationToken.None);
-            Connected = true; Message = ""; ClientId = "";
+            for (var wait = 5; ; wait = Math.Min(wait * 2, 60))
+            {
+                try
+                {
+                    User = await WhoAsync(ct);
+                    Connected = true; Message = ""; ClientId = "";
+                    return;
+                }
+                catch (Exception ex) when (Unreachable(ex, ct)) { Message = Loc.F("No se pudo llegar a {0}; se vuelve a intentar solo.", Title); }
+                await Task.Delay(TimeSpan.FromSeconds(wait), ct);
+            }
         }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { Message = Loc.T("Se dejó de intentar. La sesión sigue guardada y se comprueba al volver a abrir PowerBay."); }
         catch (Exception ex) { ClearSession(); Message = Loc.T(ex.Message); }
-        finally { Busy = false; }
+        finally { Busy = false; _cts = null; }
     }
+
+    // sin red, sin respuesta a tiempo o con el servicio caído: no se sabe si la sesión sigue viva, así que no se borra
+    private static bool Unreachable(Exception ex, CancellationToken ct) =>
+        ex is HttpRequestException or ServiceException { Transient: true } || (ex is OperationCanceledException && !ct.IsCancellationRequested);
 
     [RelayCommand]
     private async Task Connect()

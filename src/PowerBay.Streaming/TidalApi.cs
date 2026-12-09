@@ -67,7 +67,9 @@ public sealed class TidalApi(HttpClient http) : IMusicService
             if (_tok is null) throw new ServiceException(NotConnected);
             if (_tok.Fresh) return _tok.Access;
             try { _tok = await OAuth.TokenAsync(http, TokenUrl, [new("grant_type", "refresh_token"), new("refresh_token", _tok.Refresh!), new("client_id", _id)], null, _tok.Refresh, ct); }
-            catch (ServiceException ex) { _tok = null; _expired = true; RefreshTokenChanged?.Invoke(null); SessionExpired?.Invoke(); throw new ServiceException(Expired + " (" + ex.Message + ")"); }
+            // solo un rechazo cierra la sesión: con TIDAL caído o pidiendo bajar el ritmo el token sigue valiendo (sin red ni siquiera llega acá)
+            catch (ServiceException ex) when (!ex.Transient) { _tok = null; _expired = true; RefreshTokenChanged?.Invoke(null); SessionExpired?.Invoke(); throw new ServiceException(Expired + " (" + ex.Message + ")"); }
+            catch (ServiceException ex) { throw new ServiceException("TIDAL: " + ex.Message, ex.Status); }
             RefreshTokenChanged?.Invoke(_tok.Refresh);
             return _tok.Access;
         }
@@ -81,7 +83,7 @@ public sealed class TidalApi(HttpClient http) : IMusicService
         req.Headers.Accept.ParseAdd("application/vnd.api+json");
         using var res = await http.SendAsync(req, ct);
         var json = await res.Content.ReadAsStringAsync(ct);
-        if (!res.IsSuccessStatusCode) throw new ServiceException("TIDAL: " + OAuth.ErrorText(json, (int)res.StatusCode));
+        if (!res.IsSuccessStatusCode) throw new ServiceException("TIDAL: " + OAuth.ErrorText(json, (int)res.StatusCode), (int)res.StatusCode);
         return JsonDocument.Parse(json);
     }
 

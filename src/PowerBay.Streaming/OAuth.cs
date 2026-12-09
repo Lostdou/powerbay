@@ -6,8 +6,13 @@ using System.Text.Json;
 
 namespace PowerBay.Streaming;
 
-/// <summary>Error de una API de servicio (Spotify/Tidal) con un mensaje que se puede mostrar tal cual.</summary>
-public sealed class ServiceException(string message) : Exception(message);
+/// <summary>Error de una API de servicio (Spotify/Tidal) con un mensaje que se puede mostrar tal cual. <see cref="Status"/>: el HTTP de la respuesta, 0 si no viene de una.</summary>
+public sealed class ServiceException(string message, int status = 0) : Exception(message)
+{
+    public int Status { get; } = status;
+    /// <summary>El servicio está caído o pide bajar el ritmo: no dice nada de la sesión y más tarde puede andar.</summary>
+    public bool Transient => Status is >= 500 or 429;
+}
 
 public sealed record OAuthTokens(string Access, DateTimeOffset Expires, string? Refresh)
 {
@@ -95,7 +100,7 @@ public static class OAuth
         if (basic is not null) req.Headers.Authorization = new("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(basic)));
         using var res = await http.SendAsync(req, ct);
         var json = await res.Content.ReadAsStringAsync(ct);
-        if (!res.IsSuccessStatusCode) throw new ServiceException(ErrorText(json, (int)res.StatusCode));
+        if (!res.IsSuccessStatusCode) throw new ServiceException(ErrorText(json, (int)res.StatusCode), (int)res.StatusCode);
         return ParseTokens(json, previousRefresh);
     }
 

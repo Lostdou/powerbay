@@ -195,6 +195,28 @@ public class SpotifyTests
         // y los pedidos siguientes, hasta volver a conectar, lo dicen igual (no "no está conectado")
         Assert.Contains("venció", (await Assert.ThrowsAsync<ServiceException>(() => api.MeAsync())).Message);
     }
+
+    [Fact]
+    public async Task KeepsTheSessionWhileSpotifyIsDownOrUnreachable()
+    {
+        // Spotify caído al renovar (503) y después sin red: la sesión no se toca y, cuando vuelve, anda sin reconectar
+        var state = "caído";
+        var h = new Canned((r, _) => state switch
+        {
+            "caído" => (HttpStatusCode.ServiceUnavailable, "{}"),
+            "sin red" => throw new HttpRequestException("No such host is known."),
+            _ => r.RequestUri!.AbsolutePath.EndsWith("/api/token") ? (HttpStatusCode.OK, """{"access_token":"a","expires_in":3600}""") : (HttpStatusCode.OK, """{"display_name":"Facu"}"""),
+        });
+        var api = new SpotifyApi(new HttpClient(h)); api.Configure("id", "secret", "r");
+        var told = "unset"; api.RefreshTokenChanged += t => told = t;
+        var expired = 0; api.SessionExpired += () => expired++;
+        Assert.True((await Assert.ThrowsAsync<ServiceException>(() => api.MeAsync())).Transient);
+        state = "sin red";
+        await Assert.ThrowsAsync<HttpRequestException>(() => api.MeAsync());
+        Assert.True(api.SignedIn); Assert.Equal("unset", told); Assert.Equal(0, expired);
+        state = "anda";
+        Assert.Equal("Facu", await api.MeAsync());
+    }
 }
 
 public class TidalTests
@@ -259,5 +281,26 @@ public class TidalTests
         Assert.False(api.SignedIn);
         // y los pedidos siguientes, hasta volver a conectar, lo dicen igual (no "no está conectado")
         Assert.Contains("venció", (await Assert.ThrowsAsync<ServiceException>(() => api.MeAsync())).Message);
+    }
+
+    [Fact]
+    public async Task KeepsTheSessionWhileTidalIsDownOrUnreachable()
+    {
+        var state = "caído";
+        var h = new Canned((r, _) => state switch
+        {
+            "caído" => (HttpStatusCode.BadGateway, "<html>"),
+            "sin red" => throw new HttpRequestException("No such host is known."),
+            _ => r.RequestUri!.AbsolutePath.EndsWith("/oauth2/token") ? (HttpStatusCode.OK, """{"access_token":"a","expires_in":3600}""") : (HttpStatusCode.OK, """{"data":{"attributes":{"username":"facu","country":"AR"}}}"""),
+        });
+        var api = new TidalApi(new HttpClient(h)); api.Configure("cid", "r");
+        var told = "unset"; api.RefreshTokenChanged += t => told = t;
+        var expired = 0; api.SessionExpired += () => expired++;
+        Assert.True((await Assert.ThrowsAsync<ServiceException>(() => api.MeAsync())).Transient);
+        state = "sin red";
+        await Assert.ThrowsAsync<HttpRequestException>(() => api.MeAsync());
+        Assert.True(api.SignedIn); Assert.Equal("unset", told); Assert.Equal(0, expired);
+        state = "anda";
+        Assert.Equal("facu", await api.MeAsync());
     }
 }
