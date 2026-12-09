@@ -35,7 +35,7 @@ Online music uses `yt-dlp`, which the installer places in `tools\` (see [Configu
   </tr>
   <tr>
     <td width="50%"><img src="docs/media/menu.png" alt="Menu with lyrics, visualizer, appearance, Spotify, TIDAL and accounts"><br><sub><b>Menu.</b> Lyrics, visualizer, appearance and your online accounts.</sub></td>
-    <td width="50%"><img src="docs/media/accounts.png" alt="Accounts menu with the Spotify and TIDAL fields empty"><br><sub><b>Accounts.</b> You paste your credentials, the app validates them and afterwards only “Sign out” remains.</sub></td>
+    <td width="50%"><img src="docs/media/accounts.png" alt="Accounts menu with the Spotify and TIDAL fields empty"><br><sub><b>Accounts.</b> You paste your credentials, the app validates them and afterwards you get “View my playlists” and “Sign out”.</sub></td>
   </tr>
 </table>
 
