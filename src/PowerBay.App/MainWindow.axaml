@@ -191,7 +191,7 @@
           </StackPanel>
         </ScrollViewer>
 
-        <!-- Cuentas: Spotify y TIDAL. Sin sesión se ven las credenciales; con sesión solo "Cerrar sesión". -->
+        <!-- Cuentas: Spotify y TIDAL. Sin sesión se ven las credenciales; con sesión, "Ver mis listas" y "Cerrar sesión". -->
         <ScrollViewer Grid.Row="1" IsVisible="{Binding ShowAccounts}" VerticalScrollBarVisibility="Auto">
           <ItemsControl ItemsSource="{Binding Accounts.Items}" MaxWidth="560" HorizontalAlignment="Left" Margin="0,0,0,96">
             <ItemsControl.ItemTemplate>
@@ -203,7 +203,10 @@
                     <!-- con sesión -->
                     <StackPanel Spacing="10" IsVisible="{Binding Connected}">
                       <TextBlock Text="{Binding ConnectedText}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                      <Button Classes="pill text" Content="Cerrar sesión" Command="{Binding LogoutCommand}" HorizontalAlignment="Left" AutomationProperties.Name="{Binding Title, StringFormat='Cerrar sesión de {0}'}" />
+                      <WrapPanel ItemSpacing="10" LineSpacing="10">
+                        <Button Classes="pill text" Content="Ver mis listas" Command="{Binding $parent[Window].((local:MainViewModel)DataContext).OpenAccountListsCommand}" CommandParameter="{Binding}" AutomationProperties.Name="{Binding Title, StringFormat='Ver mis listas de {0}'}" />
+                        <Button Classes="pill text" Content="Cerrar sesión" Command="{Binding LogoutCommand}" AutomationProperties.Name="{Binding Title, StringFormat='Cerrar sesión de {0}'}" />
+                      </WrapPanel>
                     </StackPanel>
 
                     <!-- sin sesión -->
