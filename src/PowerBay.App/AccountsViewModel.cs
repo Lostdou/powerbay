@@ -72,9 +72,12 @@ public abstract partial class AccountViewModel : ObservableObject
     protected void OnSessionExpired() => Dispatcher.UIThread.Post(() =>
     {
         if (!Connected) return;   // al abrir la app, RestoreAsync ya informa el fallo
-        Connected = false; User = ""; ClientId = _s.Get($"{_key}.clientId") ?? "";
+        Connected = false; User = ""; (ClientId, ClientSecret) = Saved();
         Message = Loc.T("La sesión venció; volvé a conectar.");
     });
+
+    /// <summary>El Client ID y el Client Secret guardados: con ellos vienen completos los campos para volver a conectar.</summary>
+    private (string Id, string Secret) Saved() => (_s.Get($"{_key}.clientId") ?? "", Vault.Open(_s.Get($"{_key}.secret")) ?? "");
 
     /// <summary>
     /// Al abrir la app: si quedó una sesión guardada, la retoma y verifica en segundo plano. Solo se borra si el servicio la rechaza:
@@ -82,10 +85,9 @@ public abstract partial class AccountViewModel : ObservableObject
     /// </summary>
     public async Task RestoreAsync()
     {
-        var id = _s.Get($"{_key}.clientId") ?? "";
-        var secret = Vault.Open(_s.Get($"{_key}.secret")) ?? "";
+        var (id, secret) = Saved();
         var refresh = Vault.Open(_s.Get($"{_key}.refresh"));
-        ClientId = id;
+        ClientId = id; ClientSecret = secret;
         if (id.Length == 0 || refresh is null || (NeedsSecret && secret.Length == 0)) return;
         Apply(id, secret, refresh);
         Busy = true; Message = Loc.T("Comprobando la sesión…");
@@ -98,7 +100,7 @@ public abstract partial class AccountViewModel : ObservableObject
                 try
                 {
                     User = await WhoAsync(ct);
-                    Connected = true; Message = ""; ClientId = "";
+                    Connected = true; Message = ""; ClientId = ""; ClientSecret = "";
                     return;
                 }
                 catch (Exception ex) when (Unreachable(ex, ct)) { Message = Loc.F("No se pudo llegar a {0}; se vuelve a intentar solo.", Title); }
