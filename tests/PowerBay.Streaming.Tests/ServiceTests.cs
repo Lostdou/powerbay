@@ -66,6 +66,17 @@ sealed class Canned(Func<HttpRequestMessage, string, (HttpStatusCode, string)> r
     }
 }
 
+/// <summary>Responde después de una espera: deja que dos pedidos se crucen mientras el primero renueva el token.</summary>
+sealed class Slow(TimeSpan delay, Func<HttpRequestMessage, (HttpStatusCode, string)> reply) : HttpMessageHandler
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct)
+    {
+        await Task.Delay(delay, ct);
+        var (code, json) = reply(r);
+        return new HttpResponseMessage(code) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+    }
+}
+
 public class SpotifyTests
 {
     private const string Track = """
@@ -168,6 +179,22 @@ public class SpotifyTests
         Assert.False(api.SignedIn); Assert.Null(told);
         await Assert.ThrowsAsync<ServiceException>(() => api.MeAsync());
     }
+
+    [Fact]
+    public async Task TwoRequestsWithAnExpiredSessionBothSayItExpired()
+    {
+        // el segundo pedido espera al primero, que encuentra el refresh token rechazado y cierra la sesión
+        var api = new SpotifyApi(new HttpClient(new Slow(TimeSpan.FromMilliseconds(100), _ => (HttpStatusCode.BadRequest, """{"error":"invalid_grant","error_description":"Refresh token revoked"}"""))));
+        api.Configure("id", "secret", "vieja");
+        var expired = 0; api.SessionExpired += () => Interlocked.Increment(ref expired);
+        var a = api.MeAsync(); var b = api.MeAsync();
+        var errors = await Task.WhenAll(Assert.ThrowsAsync<ServiceException>(() => a), Assert.ThrowsAsync<ServiceException>(() => b));
+        Assert.All(errors, e => Assert.Contains("venció", e.Message));
+        Assert.Equal(1, expired);
+        Assert.False(api.SignedIn);
+        // y los pedidos siguientes, hasta volver a conectar, lo dicen igual (no "no está conectado")
+        Assert.Contains("venció", (await Assert.ThrowsAsync<ServiceException>(() => api.MeAsync())).Message);
+    }
 }
 
 public class TidalTests
@@ -217,5 +244,20 @@ public class TidalTests
         Assert.Equal(["N", "C"], r.Select(t => t.Title));
         Assert.Contains(h.Seen, s => s.Contains("/searchResults/bohemian%20rhapsody/relationships/tracks"));
         Assert.Contains(h.Seen, s => s.Contains("filter[id]=9,3") || s.Contains("filter%5Bid%5D=9,3") || s.Contains("filter%5Bid%5D=9%2C3"));
+    }
+
+    [Fact]
+    public async Task TwoRequestsWithAnExpiredSessionBothSayItExpired()
+    {
+        var api = new TidalApi(new HttpClient(new Slow(TimeSpan.FromMilliseconds(100), _ => (HttpStatusCode.BadRequest, """{"error":"invalid_grant","error_description":"Token has invalid payload"}"""))));
+        api.Configure("cid", "vieja");
+        var expired = 0; api.SessionExpired += () => Interlocked.Increment(ref expired);
+        var a = api.MeAsync(); var b = api.MeAsync();
+        var errors = await Task.WhenAll(Assert.ThrowsAsync<ServiceException>(() => a), Assert.ThrowsAsync<ServiceException>(() => b));
+        Assert.All(errors, e => Assert.Contains("venció", e.Message));
+        Assert.Equal(1, expired);
+        Assert.False(api.SignedIn);
+        // y los pedidos siguientes, hasta volver a conectar, lo dicen igual (no "no está conectado")
+        Assert.Contains("venció", (await Assert.ThrowsAsync<ServiceException>(() => api.MeAsync())).Message);
     }
 }

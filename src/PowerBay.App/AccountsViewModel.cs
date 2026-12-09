@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using PowerBay.Library;
@@ -64,6 +65,17 @@ public abstract partial class AccountViewModel : ObservableObject
         if (token is null) _s.Set($"{_key}.refresh", ""); else _s.Set($"{_key}.refresh", Vault.Seal(token));
     }
 
+    /// <summary>
+    /// El servicio rechazó la sesión con la app abierta: la cuenta vuelve a pedir conectar. Sin esto seguía "Conectado como…"
+    /// y sus listas mandaban a Cuentas, que también decía conectado. Llega de cualquier hilo (las páginas se piden en paralelo).
+    /// </summary>
+    protected void OnSessionExpired() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!Connected) return;   // al abrir la app, RestoreAsync ya informa el fallo
+        Connected = false; User = ""; ClientId = _s.Get($"{_key}.clientId") ?? "";
+        Message = Loc.T("La sesión venció; volvé a conectar.");
+    });
+
     /// <summary>Al abrir la app: si quedó una sesión guardada, la retoma y verifica en segundo plano.</summary>
     public async Task RestoreAsync()
     {
@@ -123,6 +135,7 @@ public sealed class SpotifyAccount : AccountViewModel
     {
         _api = new SpotifyApi(http);
         _api.RefreshTokenChanged += SaveRefresh;
+        _api.SessionExpired += OnSessionExpired;
     }
     public override string Title => "Spotify";
     public override bool NeedsSecret => true;
@@ -148,6 +161,7 @@ public sealed class TidalAccount : AccountViewModel
     {
         _api = new TidalApi(http);
         _api.RefreshTokenChanged += SaveRefresh;
+        _api.SessionExpired += OnSessionExpired;
     }
     public override string Title => "TIDAL";
     public override bool NeedsSecret => false;   // TIDAL usa PKCE: el Client ID alcanza

@@ -30,20 +30,26 @@ public sealed class SpotifyApi(HttpClient http) : IMusicService
     private string _id = "", _secret = "";
     private OAuthTokens? _tok;
     private readonly SemaphoreSlim _refreshLock = new(1);
+    // Spotify rechazó la sesión: hasta volver a conectar, cada pedido lo dice así y no con un "no está conectado" que confunde
+    private bool _expired;
+    private const string Expired = "La sesión de Spotify venció; volvé a conectar.";
+    private string NotConnected => _expired ? Expired : "Spotify no está conectado.";
 
     public string Name => "Spotify";
     string IMusicService.Id => "spotify";
     public bool SignedIn => _tok?.Refresh is not null;
     /// <summary>Se dispara cuando hay un refresh token nuevo para guardar (null = sesión cerrada).</summary>
     public event Action<string?>? RefreshTokenChanged;
+    /// <summary>Se dispara cuando Spotify rechaza el refresh token: la sesión venció o la revocaron y hay que volver a conectar.</summary>
+    public event Action? SessionExpired;
 
     public void Configure(string clientId, string clientSecret, string? refreshToken)
     {
-        _id = clientId.Trim(); _secret = clientSecret.Trim();
+        _id = clientId.Trim(); _secret = clientSecret.Trim(); _expired = false;
         _tok = refreshToken is null ? null : new OAuthTokens("", DateTimeOffset.MinValue, refreshToken);
     }
 
-    public void SignOut() { _tok = null; _id = _secret = ""; RefreshTokenChanged?.Invoke(null); }
+    public void SignOut() { _tok = null; _id = _secret = ""; RefreshTokenChanged?.Invoke(null); }   // _expired sigue: si la sesión venció, lo que se pida después lo dice
 
     /// <summary>¿Son válidos el client id y el secret? Pide un token de aplicación (sin usuario).</summary>
     public async Task ValidateCredentialsAsync(CancellationToken ct = default)
@@ -67,14 +73,16 @@ public sealed class SpotifyApi(HttpClient http) : IMusicService
 
     private async Task<string> AccessAsync(CancellationToken ct)
     {
-        if (_tok is null) throw new ServiceException("Spotify no está conectado.");
+        if (_tok is null) throw new ServiceException(NotConnected);
         if (_tok.Fresh) return _tok.Access;
         await _refreshLock.WaitAsync(ct);
         try
         {
+            // mientras esperaba, otro pedido pudo encontrar la sesión vencida y cerrarla: mismo aviso, no un NullReferenceException
+            if (_tok is null) throw new ServiceException(NotConnected);
             if (_tok.Fresh) return _tok.Access;
             try { _tok = await OAuth.TokenAsync(http, TokenUrl, [new("grant_type", "refresh_token"), new("refresh_token", _tok.Refresh!)], $"{_id}:{_secret}", _tok.Refresh, ct); }
-            catch (ServiceException ex) { _tok = null; RefreshTokenChanged?.Invoke(null); throw new ServiceException("La sesión de Spotify venció; volvé a conectar. (" + ex.Message + ")"); }
+            catch (ServiceException ex) { _tok = null; _expired = true; RefreshTokenChanged?.Invoke(null); SessionExpired?.Invoke(); throw new ServiceException(Expired + " (" + ex.Message + ")"); }
             RefreshTokenChanged?.Invoke(_tok.Refresh);
             return _tok.Access;
         }
