@@ -130,7 +130,11 @@
             <!-- DockPanel y no StackPanel: el título recibe el ancho que queda y la elipsis funciona -->
             <DockPanel Margin="0,0,14,0">
               <Border DockPanel.Dock="Left" Margin="0,0,18,0" Width="62" Height="62" CornerRadius="31" Background="{Binding HeaderColor, Converter={x:Static local:ColorConverters.ToBrush}}" IsVisible="{Binding HeaderGlyph.Length}">
-                <TextBlock Text="{Binding HeaderGlyph}" FontFamily="{StaticResource Glyphs}" FontSize="28" Foreground="#CC000000" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Panel>
+                  <TextBlock Text="{Binding HeaderGlyph}" FontFamily="{StaticResource Glyphs}" FontSize="28" Foreground="#CC000000" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HeaderLogo, Converter={x:Static ObjectConverters.IsNull}}" />
+                  <!-- Spotify y TIDAL: su logo en lugar del glifo -->
+                  <PathIcon Data="{Binding HeaderLogo.LogoGeometry}" Foreground="{Binding HeaderLogo.LogoBrush}" Width="{Binding HeaderLogo.LogoSize}" Height="{Binding HeaderLogo.LogoSize}" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding HeaderLogo, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                </Panel>
               </Border>
               <TextBlock Classes="title" Text="{Binding Header}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>

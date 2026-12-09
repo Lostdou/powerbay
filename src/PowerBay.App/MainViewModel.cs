@@ -20,6 +20,12 @@ public sealed record Category(NavItem Nav, string Glyph, string Color, string? L
     /// <summary>Texto de la fila; por defecto, el título de la sección (que también encabeza su página).</summary>
     public string Name => Label ?? Nav.Name;
     public Avalonia.Media.IBrush Brush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(Color));
+    /// <summary>Logo de marca (clave de un StreamGeometry de App.axaml) que ocupa el lugar del glifo en el encabezado de su página.</summary>
+    public string? Logo { get; init; }
+    public string LogoColor { get; init; } = "#CC000000";
+    public double LogoSize { get; init; } = 30;
+    public Avalonia.Media.Geometry? LogoGeometry => Logo is not null && Avalonia.Application.Current?.TryGetResource(Logo, null, out var g) == true ? g as Avalonia.Media.Geometry : null;
+    public Avalonia.Media.IBrush LogoBrush => new Avalonia.Media.SolidColorBrush(Avalonia.Media.Color.Parse(LogoColor));
 }
 
 public sealed class TrackItem(TrackRow row, int number) : ObservableObject
@@ -89,7 +95,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Icono y color de las páginas de listas de Spotify y TIDAL; se entra desde los botones de la Biblioteca o desde Cuentas.</summary>
     private IReadOnlyList<Category> RemoteCategories => field ??=
     [
-        new(N(Section.Spotify), "\uE8D6", "#58C46E"), new(N(Section.Tidal), "\uE8D6", "#5AB4D8"),
+        // el ícono de Spotify ya es un círculo: va solo, en su verde y a tamaño completo; el de TIDAL, en negro sobre blanco
+        new(N(Section.Spotify), "\uE8D6", "#00000000") { Logo = "SpotifyLogo", LogoColor = "#1ED760", LogoSize = 62 },
+        new(N(Section.Tidal), "\uE8D6", "#FFFFFF") { Logo = "TidalLogo", LogoColor = "#000000", LogoSize = 32 },
     ];
     public ObservableCollection<TrackItem> Tracks { get; } = [];
     public ObservableCollection<GroupRow> Groups { get; } = [];
@@ -111,6 +119,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _showMenu;
     [ObservableProperty] private string _headerGlyph = "";
     [ObservableProperty] private string _headerColor = "#6E7FD8";
+    /// <summary>Categoría con logo de marca (Spotify, TIDAL) cuya página está abierta; null en las demás, que usan <see cref="HeaderGlyph"/>.</summary>
+    [ObservableProperty] private Category? _headerLogo;
     /// <summary>Pestaña inferior activa: 0 biblioteca, 1 sonido, 2 búsqueda, 3 menú.</summary>
     [ObservableProperty] private int _tab;
     public bool IsTabLibrary => Tab == 0;
@@ -305,14 +315,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private void GoHome()
     {
         ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowAccounts = ShowMenu = false;
-        ShowHome = true; Tab = 0; Header = Loc.T("Biblioteca"); CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#6E7FD8";
+        ShowHome = true; Tab = 0; Header = Loc.T("Biblioteca"); HeaderLogo = null; CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#6E7FD8";
     }
 
     [RelayCommand]
     private void GoMenu()
     {
         ShowSound = ShowVisualizer = ShowLyrics = ShowAppearance = ShowAccounts = ShowHome = false;
-        ShowMenu = true; Tab = 3; Header = Loc.T("Menú"); CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#9A7FD8";
+        ShowMenu = true; Tab = 3; Header = Loc.T("Menú"); HeaderLogo = null; CanGoBack = false; HeaderGlyph = ""; HeaderColor = "#9A7FD8";
     }
 
     /// <summary>La pestaña Buscar lleva a Canciones; la ventana pone el foco en el cuadro de búsqueda.</summary>
@@ -341,6 +351,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ShowHome = false; ShowMenu = false;
         var cat = Categories.Concat(MenuItems).Concat(RemoteCategories).FirstOrDefault(c => c.Nav.Section == s);
         HeaderGlyph = cat?.Glyph ?? (s == Section.Sound ? "" : ""); HeaderColor = cat?.Color ?? (s == Section.Sound ? "#3DDC3D" : "#6E7FD8");
+        HeaderLogo = cat?.Logo is null ? null : cat;
         Tab = s switch { Section.Sound => 1, Section.Lyrics or Section.Visualizer or Section.Appearance or Section.Accounts => 3, _ => 0 };
         ShowAppearance = s == Section.Appearance;
         ShowAccounts = s == Section.Accounts;
